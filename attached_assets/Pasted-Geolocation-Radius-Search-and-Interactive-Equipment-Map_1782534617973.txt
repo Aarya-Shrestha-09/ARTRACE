@@ -1,0 +1,230 @@
+Geolocation, Radius Search, and Interactive Equipment Map
+
+Implement a location-based discovery system similar to Airbnb that allows researchers to easily find nearby rentable equipment while protecting the privacy of equipment owners.
+
+Overview
+
+Researchers may optionally share their location to discover equipment within a customizable search radius. The platform should provide both a list view and an interactive map view, making it easy to browse equipment geographically.
+
+Location sharing must always be opt-in and users should be able to disable it at any time.
+
+⸻
+
+Location Permissions
+
+When a user first accesses location-based features:
+
+* Request browser/device location permission.
+* Explain that sharing location improves nearby equipment discovery.
+* Allow users to:
+    * Share precise location
+    * Share approximate location
+    * Search manually by city, ZIP code, institution, or address
+    * Decline location sharing
+
+If permission is denied, the application should continue functioning using manual search.
+
+⸻
+
+Radius Search
+
+Allow researchers to search within a customizable radius from their current location.
+
+Available distance filters:
+
+* 5 miles (8 km)
+* 10 miles (16 km)
+* 25 miles (40 km)
+* 50 miles (80 km)
+* 100 miles (160 km)
+* 250 miles (400 km)
+* Anywhere (no distance limit)
+
+A distance slider should dynamically update search results in real time.
+
+Display the distance from the user to each listing.
+
+Example:
+
+* 2.1 miles away
+* 11.5 miles away
+* 43 miles away
+
+Results should automatically sort by proximity unless another sort option is selected.
+
+⸻
+
+Map View
+
+Provide a full-screen interactive map experience inspired by Airbnb.
+
+Features include:
+
+* Zoom in/out
+* Pan across the map
+* Cluster nearby equipment markers
+* Smooth marker animations
+* Satellite and standard map views
+* Full-screen mode
+* “Search this area” button after moving the map
+* Toggle between Map View and List View
+
+⸻
+
+Equipment Markers
+
+Each available equipment listing appears as a clickable map marker.
+
+Markers should visually indicate:
+
+* Daily rental price
+* Availability status
+* Verification status (optional icon)
+
+Selecting a marker opens a preview card with:
+
+* Equipment photo
+* Equipment name
+* Category
+* Institution
+* Approximate distance
+* Daily price
+* Average rating
+* “View Details” button
+
+⸻
+
+Privacy Protection
+
+Protect equipment owners by avoiding public disclosure of exact storage locations.
+
+Before a booking is confirmed:
+
+* Display only an approximate location (for example, within a 200–500 meter radius or at the institution/campus level).
+* Do not reveal building names, room numbers, laboratories, or street addresses.
+
+After a booking is accepted:
+
+* Reveal the exact pickup address only to the approved renter.
+* Allow the owner to provide detailed pickup instructions through the messaging system.
+
+⸻
+
+Search Filters
+
+Allow users to combine distance with other filters, including:
+
+* Equipment category
+* Institution
+* Research field
+* Price range
+* Availability dates
+* Shipping available
+* Pickup only
+* Verified equipment
+* Verified institution
+* Calibration status
+* Owner rating
+* Instant booking
+
+Results should update instantly without requiring a page reload.
+
+⸻
+
+Nearby Recommendations
+
+Create sections such as:
+
+* Equipment Near You
+* Popular in Your Area
+* Recently Listed Nearby
+* Highly Rated Nearby
+* Available This Week
+* Similar Equipment Nearby
+
+Recommendations should consider:
+
+* User location
+* Search history
+* Saved equipment
+* Research interests
+* Frequently viewed categories
+
+⸻
+
+Travel Information
+
+For each listing, display:
+
+* Estimated driving time
+* Walking time (when appropriate)
+* Cycling time (optional)
+* Public transportation estimate (optional)
+
+Provide one-click directions using the user’s preferred mapping application.
+
+⸻
+
+Saved Locations
+
+Allow researchers to save frequently used locations, such as:
+
+* Home
+* University
+* Research laboratory
+* Partner institution
+* Custom locations
+
+Users can quickly switch between saved locations when searching.
+
+⸻
+
+Owner Controls
+
+Equipment owners can choose how their listings appear on the map:
+
+* Approximate location only (default)
+* Institution-level location
+* General neighborhood
+* Exact location (shown only after booking confirmation)
+
+Owners may also define a preferred pickup location if different from where the equipment is stored.
+
+⸻
+
+Mobile Experience
+
+Optimize the map for mobile devices by including:
+
+* Expandable bottom-sheet list of results
+* Swipeable equipment cards
+* Floating filter button
+* Floating “Search This Area” button
+* One-tap navigation to listing details
+
+⸻
+
+Performance Requirements
+
+The map should remain responsive with thousands of listings by implementing:
+
+* Marker clustering
+* Lazy loading of listings
+* Efficient geospatial queries
+* Caching of map tiles and search results
+* Pagination or infinite scrolling in list view
+
+⸻
+
+Future Enhancements
+
+Design the system so it can later support:
+
+* Heat maps showing high-demand equipment
+* Institution-specific maps
+* Regional equipment availability analytics
+* Equipment delivery route optimization
+* Multi-stop rental planning
+* AI recommendations for nearby alternatives when an item is unavailable
+
+The overall experience should mirror the intuitive map-based discovery of Airbnb while respecting the privacy and security requirements of researchers and institutions. Users should be able to seamlessly explore, compare, and locate rentable scientific equipment based on proximity without exposing sensitive facility information.

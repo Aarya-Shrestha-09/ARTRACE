@@ -1,0 +1,302 @@
+Here’s a prompt focused specifically on security, trust, authentication, and communication, written for Replit AI to implement as part of your application.
+
+Security, Verification, Trust, and Messaging System Requirements
+
+Implement enterprise-grade security and trust features throughout the platform. Because expensive scientific equipment and sensitive research collaborations are involved, the application should prioritize authentication, accountability, and secure communication.
+
+Authentication
+
+Use secure authentication with:
+
+* Email and password
+* Google Sign-In
+* ORCID sign-in (preferred for researchers)
+* University Single Sign-On (when supported)
+* Two-Factor Authentication (2FA) using authenticator apps or email verification
+
+Passwords must:
+
+* Be hashed with Argon2 or bcrypt
+* Never be stored in plain text
+* Meet minimum complexity requirements
+
+Sessions should:
+
+* Use secure JWT access tokens with refresh tokens
+* Automatically expire after inactivity
+* Support logout from all devices
+* Detect suspicious login attempts
+
+⸻
+
+Identity Verification
+
+Create a multi-level verification system.
+
+Level 1 – Verified Email
+
+Users must verify their email before accessing marketplace features.
+
+⸻
+
+Level 2 – Institution Verification
+
+Require users to verify their institution by:
+
+* Using an official university or organization email domain
+* OR uploading documentation if using a personal email
+
+Display a “Verified Institution” badge on successful verification.
+
+⸻
+
+Level 3 – Identity Verification
+
+Allow users to voluntarily verify their identity by uploading a government-issued ID.
+
+Verified users receive a visible badge and increased trust score.
+
+⸻
+
+Level 4 – Equipment Ownership Verification
+
+Before listing equipment, owners should verify ownership by providing:
+
+* Purchase invoice
+* Asset tag
+* Institutional inventory number
+* Equipment serial number
+* Optional administrator approval
+
+Listings receive an “Ownership Verified” badge.
+
+⸻
+
+Equipment Verification
+
+Each listing should display:
+
+* Calibration status
+* Last maintenance date
+* Equipment condition
+* Verification status
+* Serial number (partially masked for privacy)
+* Optional service history
+* Safety certifications
+
+Verification badges should include:
+
+* Verified Equipment
+* Recently Calibrated
+* Institution Owned
+* Certified Operator Required
+
+⸻
+
+Trust Score
+
+Every user has a dynamic trust score based on:
+
+* Verified identity
+* Verified institution
+* Completed rentals
+* Positive reviews
+* Response rate
+* On-time returns
+* Account age
+* Number of successful transactions
+* Report history
+
+Display the trust score on profiles.
+
+⸻
+
+Fraud Prevention
+
+Automatically detect suspicious behavior, including:
+
+* Multiple fake accounts
+* Excessive failed login attempts
+* Fake listings
+* Price manipulation
+* Duplicate equipment listings
+* Spam messages
+* Suspicious payment activity
+
+Flag suspicious accounts for administrator review.
+
+⸻
+
+Secure Payments
+
+All payments must use Stripe.
+
+Support:
+
+* Security deposits
+* Escrow-style payment holds until rental completion
+* Automatic refunds
+* Payment receipts
+* Invoice generation
+* PCI-compliant payment handling
+
+Never store credit card information directly.
+
+⸻
+
+Messaging System
+
+Create a secure messaging experience similar to Airbnb.
+
+Users may only message each other if:
+
+* They have an active rental request
+* They have rented equipment previously
+* The owner enables pre-booking inquiries
+
+Each conversation should support:
+
+* Real-time messaging
+* Typing indicators
+* Read receipts
+* Message timestamps
+* Image sharing
+* PDF uploads
+* Equipment manuals
+* Pickup instructions
+* Location sharing (optional)
+* Emoji reactions
+* Search within conversations
+
+Messages should automatically organize by rental request.
+
+⸻
+
+File Sharing
+
+Allow secure uploads of:
+
+* PDFs
+* Images
+* Calibration certificates
+* Equipment manuals
+* Rental agreements
+* Safety documents
+
+Requirements:
+
+* Virus scan uploads before storage
+* Limit file size
+* Restrict executable file types
+* Store files securely with private access controls
+* Generate temporary signed URLs for downloads
+
+⸻
+
+Notifications
+
+Send notifications for:
+
+* New messages
+* Rental requests
+* Booking approvals
+* Booking rejections
+* Payment confirmations
+* Upcoming pickup dates
+* Upcoming return dates
+* Review reminders
+* Account verification updates
+
+Support:
+
+* In-app notifications
+* Email notifications
+* Optional SMS notifications
+
+⸻
+
+Privacy Controls
+
+Users should control:
+
+* Profile visibility
+* Institution visibility
+* Contact information visibility
+* Equipment location precision
+* Email notification preferences
+* Message notification preferences
+
+Exact equipment addresses should remain hidden until a booking is confirmed.
+
+⸻
+
+Administrator Moderation
+
+Administrators can:
+
+* Suspend accounts
+* Remove fraudulent listings
+* Review reports
+* Freeze suspicious transactions
+* Verify institutions
+* Verify ownership documents
+* Moderate messages after user reports
+* Review uploaded verification documents
+
+Maintain a complete audit log of administrative actions.
+
+⸻
+
+Logging & Audit Trail
+
+Record important events, including:
+
+* Login history
+* Password changes
+* Profile updates
+* Listing creation
+* Listing edits
+* Rental requests
+* Payments
+* Messages (metadata only, not message contents unless required for abuse investigations)
+* Verification approvals
+* Administrative actions
+
+Audit logs should be immutable and accessible only to authorized administrators.
+
+⸻
+
+Security Best Practices
+
+Implement:
+
+* HTTPS everywhere
+* CSRF protection
+* XSS protection
+* SQL injection prevention through parameterized queries/ORM
+* Rate limiting
+* Input validation
+* Content Security Policy (CSP)
+* Secure HTTP headers
+* Encryption for sensitive stored data
+* Automatic session expiration
+* Secure cookie settings
+* CAPTCHA for suspicious activity
+* Brute-force login protection
+* Dependency vulnerability scanning
+
+⸻
+
+Future Security Features
+
+Design the architecture so future additions are straightforward:
+
+* WebAuthn / Passkey authentication
+* Biometric login on mobile
+* Institutional SSO integrations
+* Digital rental agreements with e-signatures
+* Equipment IoT tracking integration
+* AI-powered fraud detection
+* Blockchain-based equipment ownership verification (optional research feature)
+
+The platform should convey the same level of trust and professionalism as major marketplace platforms while meeting the expectations of universities, research institutions, and laboratories handling valuable scientific equipment and sensitive collaborations.

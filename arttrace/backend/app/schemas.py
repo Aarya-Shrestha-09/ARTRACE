@@ -1,0 +1,130 @@
+"""
+ArtTrace Pydantic schemas for API request/response validation.
+
+All response models use camelCase field aliases to match the specified API contract.
+"""
+
+from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field
+
+# ---------------------------------------------------------------------------
+# Enums for validated input fields
+# ---------------------------------------------------------------------------
+
+
+class DeclaredOrigin(StrEnum):
+    """Allowed values for the declared origin of an artwork."""
+
+    HUMAN = "human"
+    AI_GENERATED = "ai_generated"
+    AI_ASSISTED = "ai_assisted"
+    UNKNOWN = "unknown"
+
+
+class Medium(StrEnum):
+    """Allowed values for the artwork medium."""
+
+    OIL = "oil"
+    ACRYLIC = "acrylic"
+    WATERCOLOR = "watercolor"
+    PENCIL = "pencil"
+    INK = "ink"
+    DIGITAL_ART = "digital_art"
+    GRAFFITI = "graffiti"
+    MIXED_MEDIA = "mixed_media"
+    UNKNOWN = "unknown"
+
+
+class OverallAssessment(StrEnum):
+    """Possible overall assessment outcomes."""
+
+    HUMAN = "structurally_consistent_with_human"
+    AI = "structurally_consistent_with_ai"
+    MIXED = "mixed_or_uncertain"
+
+
+# ---------------------------------------------------------------------------
+# Response sub-schemas
+# ---------------------------------------------------------------------------
+
+
+class ScoresSchema(BaseModel):
+    """Scoring breakdown for a provenance report."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    human_consistency: float = Field(..., alias="humanConsistency")
+    ai_consistency: float = Field(..., alias="aiConsistency")
+    uncertainty: float = Field(..., alias="uncertainty")
+    confidence: float = Field(..., alias="confidence")
+    overall_assessment: str = Field(..., alias="overallAssessment")
+
+
+class MetricsSchema(BaseModel):
+    """Raw image-analysis metrics."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    fractal_dimension: float = Field(..., alias="fractalDimension")
+    shannon_entropy: float = Field(..., alias="shannonEntropy")
+    lacunarity: float = Field(..., alias="lacunarity")
+    edge_density: float = Field(..., alias="edgeDensity")
+    local_entropy_variance: float = Field(..., alias="localEntropyVariance")
+    fourier_spectral_slope: float = Field(..., alias="fourierSpectralSlope")
+    wavelet_energy: float = Field(..., alias="waveletEnergy")
+    patch_complexity_variance: float = Field(..., alias="patchComplexityVariance")
+    local_global_mismatch: float = Field(..., alias="localGlobalMismatch")
+    scale_persistence: float = Field(..., alias="scalePersistence")
+
+
+class ExplanationSchema(BaseModel):
+    """Human-readable explanation of the analysis."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    summary: str
+    key_findings: list[str] = Field(..., alias="keyFindings")
+    limitations: list[str] = Field(..., alias="limitations")
+    human_review_recommendation: str = Field(..., alias="humanReviewRecommendation")
+
+
+# ---------------------------------------------------------------------------
+# Full report response
+# ---------------------------------------------------------------------------
+
+
+class ReportResponse(BaseModel):
+    """Complete provenance report returned by the API."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    report_id: str = Field(..., alias="reportId")
+    image_url: str = Field(..., alias="imageUrl")
+    declared_origin: str = Field(..., alias="declaredOrigin")
+    medium: str
+    style: str | None = None
+    subject: str | None = None
+    scores: ScoresSchema
+    metrics: MetricsSchema
+    explanation: ExplanationSchema
+    created_at: str = Field(..., alias="createdAt")
+
+
+# ---------------------------------------------------------------------------
+# Dashboard list item
+# ---------------------------------------------------------------------------
+
+
+class ReportListItem(BaseModel):
+    """Summary item for the reports dashboard list."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    report_id: str = Field(..., alias="reportId")
+    image_url: str = Field(..., alias="imageUrl")
+    medium: str
+    declared_origin: str = Field(..., alias="declaredOrigin")
+    overall_assessment: str = Field(..., alias="overallAssessment")
+    confidence: float
+    created_at: str = Field(..., alias="createdAt")

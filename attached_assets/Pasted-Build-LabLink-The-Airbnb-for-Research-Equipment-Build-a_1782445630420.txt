@@ -1,0 +1,406 @@
+Build “LabLink” — The Airbnb for Research Equipment
+
+Build a full-stack web application called LabLink, a peer-to-peer marketplace where researchers, universities, laboratories, hospitals, startups, and research institutions can securely rent scientific equipment from one another.
+
+The overall user experience should be modeled after Airbnb, but redesigned for the academic and scientific research community. The interface should immediately feel familiar to anyone who has used Airbnb while reflecting a clean, professional, university-inspired aesthetic.
+
+Design Philosophy
+
+Model the application’s structure after Airbnb’s marketplace experience:
+
+* Clean homepage with a prominent search bar
+* Beautiful equipment cards with large images
+* Interactive map of available equipment
+* Detailed listing pages
+* Personalized dashboards
+* Messaging between renters and owners
+* Reviews and trust systems
+* Calendar-based availability
+* Seamless booking workflow
+* Responsive design for desktop and mobile
+
+Replace Airbnb’s travel concepts with research-focused terminology.
+
+Examples:
+
+* Homes → Scientific Equipment
+* Hosts → Equipment Owners
+* Guests → Researchers
+* Reservations → Equipment Rentals
+* Trips → Research Projects
+* Superhosts → Verified Institutions
+* Experiences → Research Services (future feature)
+
+⸻
+
+Homepage
+
+The homepage should resemble Airbnb’s landing page while maintaining an academic feel.
+
+Include:
+
+* Large hero section
+* Search bar centered on the page
+* Featured equipment categories
+* Recently listed equipment
+* Popular equipment nearby
+* Featured universities and research institutions
+* Equipment recommendations
+* Interactive map
+
+The color palette should use whites, navy blues, soft grays, and subtle university-inspired accents instead of vacation-themed colors.
+
+⸻
+
+Search Experience
+
+The search bar should function similarly to Airbnb.
+
+Allow users to search by:
+
+* Equipment name
+* Research field
+* Institution
+* Category
+* Manufacturer
+* Model
+* Availability dates
+* Distance
+* City
+* State
+
+Filters should include:
+
+* Price range
+* Equipment category
+* Verified owner
+* Verified institution
+* Shipping available
+* Pickup available
+* Calibration status
+* Recently serviced
+* Rating
+* Availability
+* Requires training
+* Insurance required
+
+⸻
+
+Equipment Cards
+
+Each search result should resemble an Airbnb property card.
+
+Display:
+
+* Equipment image
+* Equipment name
+* Institution
+* Owner
+* Daily rental price
+* Rating
+* Distance
+* Availability badge
+* Verification badge
+* Favorite (heart) button
+
+Hovering over a card should animate slightly and preview additional information.
+
+⸻
+
+Equipment Listing Page
+
+The equipment detail page should closely resemble Airbnb’s property page.
+
+Sections include:
+
+Large photo gallery
+
+Equipment description
+
+Technical specifications
+
+Manufacturer
+
+Model
+
+Calibration records
+
+Manual downloads
+
+Research applications
+
+Included accessories
+
+Availability calendar
+
+Pricing
+
+Owner profile
+
+Institution profile
+
+Reviews
+
+Location map
+
+Similar equipment nearby
+
+Rental request panel fixed on the right side (desktop)
+
+⸻
+
+User Profiles
+
+Each researcher has a profile similar to Airbnb hosts.
+
+Include:
+
+* Name
+* Institution
+* Department
+* Position
+* Research interests
+* Years of experience
+* Verification badges
+* Publications (optional)
+* Response rate
+* Average response time
+* Reviews
+* Equipment listings
+* Rental history
+
+⸻
+
+Institution Profiles
+
+Each university or laboratory has its own page.
+
+Display:
+
+Logo
+
+Location
+
+Research specialties
+
+Verified status
+
+Equipment available
+
+Researchers
+
+Ratings
+
+Total rentals completed
+
+⸻
+
+Booking Flow
+
+Replicate Airbnb’s intuitive booking experience.
+
+1. Select rental dates
+2. View live availability
+3. Pricing automatically updates
+4. Service fees calculated
+5. Deposit shown
+6. Submit rental request
+7. Owner approval
+8. Secure payment
+9. Pickup or shipping coordination
+10. Return confirmation
+11. Deposit released
+12. Leave review
+
+⸻
+
+Messaging
+
+Implement a modern messaging interface similar to Airbnb.
+
+Support:
+
+* Real-time messaging
+* File sharing
+* Equipment manuals
+* Images
+* Pickup coordination
+* Notifications
+
+⸻
+
+Dashboards
+
+Researcher Dashboard
+
+Upcoming rentals
+
+Current rentals
+
+Saved equipment
+
+Favorite listings
+
+Messages
+
+Research projects
+
+Payment history
+
+Notifications
+
+Reviews
+
+⸻
+
+Equipment Owner Dashboard
+
+Equipment listings
+
+Rental requests
+
+Revenue analytics
+
+Calendar
+
+Availability settings
+
+Messages
+
+Reviews
+
+Maintenance reminders
+
+⸻
+
+Reviews
+
+After every completed rental, researchers can rate:
+
+* Equipment condition
+* Accuracy
+* Communication
+* Pickup experience
+* Overall experience
+
+Owners can also review renters based on professionalism and equipment care.
+
+⸻
+
+Trust System
+
+Model trust after Airbnb.
+
+Include:
+
+* Verified researcher badge
+* Verified institution badge
+* Identity verification
+* University email verification
+* Equipment verification
+* Calibration verification
+* Insurance verification
+* Repeat renter badges
+* Top equipment owner badges
+
+⸻
+
+Interactive Map
+
+Display equipment locations using an interactive map similar to Airbnb.
+
+Allow users to browse available equipment geographically.
+
+Clicking a map marker should open a preview card.
+
+⸻
+
+Categories
+
+Create visually appealing categories with icons.
+
+Examples:
+
+* Microscopes
+* Spectrometers
+* PCR Machines
+* Centrifuges
+* 3D Printers
+* Robotics
+* Medical Devices
+* Oscilloscopes
+* Environmental Sensors
+* Imaging Systems
+* Computing Hardware
+* AI Hardware
+* Clean Room Equipment
+* Materials Testing
+* Chemistry
+* Biology
+* Physics
+* Engineering
+
+⸻
+
+UI & UX
+
+The application should feel almost identical to Airbnb in usability, while establishing its own academic identity.
+
+Use:
+
+* Rounded cards
+* Soft shadows
+* Elegant typography
+* Smooth page transitions
+* Skeleton loading animations
+* Toast notifications
+* Sticky booking panel
+* Responsive layouts
+* Modern dashboard design
+* Accessible UI components
+
+⸻
+
+Future AI Features
+
+Design the architecture so these can be added later:
+
+* AI equipment recommendations based on research proposals
+* AI-generated pricing suggestions
+* AI semantic search using natural language
+* AI matching researchers with available equipment
+* AI demand forecasting
+* AI assistant that answers questions using uploaded equipment manuals
+
+⸻
+
+Tech Stack
+
+* React + TypeScript
+* Tailwind CSS
+* Node.js + Express
+* PostgreSQL with Prisma ORM
+* Stripe Payments
+* Supabase Authentication
+* Supabase Storage
+* Google Maps API
+* WebSockets for messaging
+
+⸻
+
+Deliverables
+
+Generate:
+
+* Complete frontend
+* Complete backend API
+* Database schema
+* Authentication
+* Responsive UI
+* Seed data
+* API documentation
+* Docker support
+* Modular, maintainable code
+* Production-ready project structure
+
+The final product should immediately evoke the usability and polish of Airbnb while clearly serving the needs of researchers, universities, and scientific institutions. Every design decision should prioritize trust, simplicity, discoverability, and collaboration within the academic research ecosystem.

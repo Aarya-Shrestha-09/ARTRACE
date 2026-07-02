@@ -1,0 +1,1 @@
+- [Clerk React package](clerk-react-package.md) — use `@clerk/react` (not `@clerk/clerk-react`); exports Show/UserButton/useUser/useAuth but NOT SignedIn/SignedOut

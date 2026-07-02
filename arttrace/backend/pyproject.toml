@@ -1,0 +1,41 @@
+[project]
+name = "arttrace-backend"
+version = "0.1.0"
+description = "ArtTrace — Explainable visual art provenance analysis API"
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["app", "analysis_engine", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "UP",   # pyupgrade
+    "B",    # flake8-bugbear
+    "SIM",  # flake8-simplify
+    "RUF",  # ruff-specific
+]
+ignore = [
+    "E501",   # line too long — Black handles this
+    "B008",   # do not perform function calls in argument defaults (FastAPI uses this)
+    "RUF012", # mutable class attributes (SQLAlchemy Column defaults)
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "analysis_engine"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --tb=short"

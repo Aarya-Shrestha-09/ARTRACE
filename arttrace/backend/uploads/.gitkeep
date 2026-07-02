@@ -1,0 +1,2 @@
+# This directory stores uploaded artwork images.
+# Files here are served at /static/uploads/{filename}

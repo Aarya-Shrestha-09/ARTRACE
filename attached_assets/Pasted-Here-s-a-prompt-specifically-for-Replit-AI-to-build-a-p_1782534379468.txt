@@ -1,0 +1,319 @@
+Here’s a prompt specifically for Replit AI to build a production-ready financial system and messaging platform for your research equipment marketplace.
+
+Financial System & Real-Time Messaging Requirements for LabLink
+
+Implement a secure, scalable financial infrastructure and enterprise-grade messaging platform comparable to Airbnb’s payment and communication systems, adapted for academic research equipment rentals.
+
+⸻
+
+Financial System
+
+The payment system should support the complete lifecycle of equipment rentals while protecting both researchers and equipment owners.
+
+Supported Payment Methods
+
+Integrate Stripe to support:
+
+* Credit and debit cards
+* Apple Pay
+* Google Pay
+* ACH bank transfers (where available)
+* International payments in supported countries
+
+The application should be built so additional providers (such as PayPal) can be added later without major architectural changes.
+
+⸻
+
+Rental Pricing Engine
+
+Automatically calculate:
+
+* Daily rental rate
+* Weekly discounts
+* Monthly discounts
+* Security deposit
+* Platform service fee
+* Processing fee
+* Insurance fee (optional)
+* Shipping costs (if applicable)
+* Taxes (based on jurisdiction)
+* Promotional discounts or coupons
+
+Provide a detailed pricing breakdown before checkout.
+
+⸻
+
+Escrow Payment Workflow
+
+Payments should not be transferred directly to equipment owners.
+
+Instead:
+
+1. Researcher submits booking request.
+2. Owner approves request.
+3. Stripe authorizes payment.
+4. Rental payment is held securely.
+5. Rental begins.
+6. Equipment is returned and confirmed.
+7. Payment is released to the owner.
+8. Platform deducts service fees automatically.
+9. Security deposit is released unless a damage claim is filed.
+
+This protects both parties and builds trust.
+
+⸻
+
+Security Deposits
+
+Allow equipment owners to require customizable security deposits.
+
+Features include:
+
+* Deposit authorization at booking
+* Automatic release after successful return
+* Partial or full claims for verified damages
+* Admin review for disputed claims
+* Complete transaction history
+
+⸻
+
+Refund Management
+
+Support:
+
+* Full refunds
+* Partial refunds
+* Cancellation policies
+* Automatic refund calculations
+* Stripe refund integration
+* Refund notifications
+
+Cancellation rules should be configurable by equipment owners.
+
+⸻
+
+Owner Wallet
+
+Each equipment owner has a financial dashboard showing:
+
+* Current balance
+* Pending payouts
+* Available payouts
+* Rental earnings
+* Platform fees
+* Tax summaries
+* Monthly income
+* Annual income
+* Transaction history
+* Downloadable invoices
+
+⸻
+
+Researcher Wallet
+
+Researchers should be able to view:
+
+* Active rentals
+* Payment history
+* Refund history
+* Deposit status
+* Saved payment methods
+* Receipts
+* Downloadable invoices
+
+⸻
+
+Financial Analytics Dashboard
+
+Owners should have access to analytics such as:
+
+* Revenue trends
+* Most rented equipment
+* Equipment utilization rate
+* Average rental duration
+* Booking conversion rate
+* Monthly occupancy
+* Repeat renters
+* Average response time
+
+Display data using interactive charts.
+
+⸻
+
+Invoice Generation
+
+Automatically generate professional PDF invoices after every completed transaction.
+
+Include:
+
+* Institution details
+* Researcher details
+* Equipment information
+* Rental dates
+* Payment breakdown
+* Taxes
+* Transaction ID
+* Platform fees
+
+Invoices should be downloadable from the dashboard.
+
+⸻
+
+Real-Time Messaging System
+
+Implement a modern messaging experience similar to Airbnb, Slack, or Microsoft Teams, focused on research collaboration.
+
+⸻
+
+Conversation Creation
+
+A conversation should automatically begin when:
+
+* A rental request is submitted
+* An owner accepts a booking
+* A researcher sends a pre-booking inquiry (if enabled)
+
+Conversations are linked directly to the associated equipment rental.
+
+⸻
+
+Messaging Features
+
+Support:
+
+* Instant messaging using WebSockets
+* Typing indicators
+* Read receipts
+* Delivery confirmations
+* Online/offline status
+* Message timestamps
+* Infinite scrolling
+* Search within conversations
+* Message reactions
+* Message editing (within a limited time)
+* Message deletion
+* Reply to specific messages
+* Pinned messages
+
+⸻
+
+File Sharing
+
+Allow users to securely upload:
+
+* Equipment manuals
+* Calibration certificates
+* Images
+* Research documents
+* Rental agreements
+* PDFs
+* Pickup instructions
+
+Requirements:
+
+* Virus scanning before storage
+* File size limits
+* Allowed file types only
+* Private storage with signed download URLs
+
+⸻
+
+Rental Coordination Tools
+
+Within each conversation, include structured tools for:
+
+* Pickup scheduling
+* Return scheduling
+* Shipping updates
+* Delivery tracking
+* Meeting location confirmation
+* Equipment condition checklists
+* Digital check-in/check-out forms
+
+⸻
+
+Notifications
+
+Users receive notifications for:
+
+* New messages
+* Booking requests
+* Booking approvals
+* Booking declines
+* Payment confirmations
+* Pickup reminders
+* Return reminders
+* Review requests
+* Refund updates
+* Dispute updates
+
+Support:
+
+* In-app notifications
+* Email notifications
+* Optional push notifications
+
+⸻
+
+Message Security
+
+All communication should be protected by:
+
+* HTTPS
+* Encrypted transport (TLS)
+* Strict access controls (only conversation participants may access messages)
+* Rate limiting
+* Spam detection
+* Audit logging of message metadata
+* Report and block functionality
+* Automatic profanity and malicious-link detection (configurable)
+
+⸻
+
+Communication Permissions
+
+Only authenticated users may message.
+
+Researchers may contact equipment owners:
+
+* Before booking (if the owner allows inquiries)
+* During an active booking
+* After a completed rental for a limited time
+
+Prevent unsolicited messaging and spam.
+
+⸻
+
+Admin Moderation
+
+Administrators can:
+
+* Review reported conversations
+* Remove abusive messages
+* Suspend accounts
+* Freeze transactions tied to reported misconduct
+* View moderation logs (without routine access to private conversations unless reported)
+
+⸻
+
+Future Collaboration Features
+
+Design the messaging architecture so the following can be added later without major refactoring:
+
+* Voice calls
+* Video calls
+* Screen sharing
+* Live equipment demonstrations
+* Group conversations
+* Institutional team workspaces
+* AI-powered message translation
+* AI-generated meeting summaries
+* AI assistant that answers questions using uploaded equipment manuals
+
+⸻
+
+Code Quality Requirements
+
+Build all financial and messaging components using a modular, service-oriented architecture.
+
+The system should be production-ready, scalable, secure, and capable of supporting thousands of concurrent users while maintaining fast performance and strong data integrity.

@@ -1,0 +1,143 @@
+# =============================================================================
+# ArtTrace API — REST Client Test File
+#
+# Use with the VS Code "REST Client" extension (humao.rest-client).
+# Click "Send Request" above any ### block to execute it.
+#
+# Make sure the backend is running:
+#   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+# =============================================================================
+
+@baseUrl = http://localhost:8000
+
+
+### -----------------------------------------------------------------------
+### Health check
+### -----------------------------------------------------------------------
+
+GET {{baseUrl}}/
+
+
+### -----------------------------------------------------------------------
+### List all reports (reverse chronological)
+### -----------------------------------------------------------------------
+
+GET {{baseUrl}}/api/reports
+
+
+### -----------------------------------------------------------------------
+### Get a single report by ID
+### Replace <REPORT_ID> with an actual UUID from a previous analysis.
+### -----------------------------------------------------------------------
+
+GET {{baseUrl}}/api/reports/<REPORT_ID>
+
+
+### -----------------------------------------------------------------------
+### Delete a report by ID
+### Replace <REPORT_ID> with an actual UUID.
+### -----------------------------------------------------------------------
+
+DELETE {{baseUrl}}/api/reports/<REPORT_ID>
+
+
+### -----------------------------------------------------------------------
+### Analyze artwork (multipart upload)
+###
+### IMPORTANT: Replace ./sample.jpg with the path to a real image file.
+### Supported formats: jpg, jpeg, png, webp (max 25MB).
+###
+### The REST Client extension resolves "< ./path" relative to this file,
+### so place a test image in the backend/ directory, or use an absolute path.
+### -----------------------------------------------------------------------
+
+POST {{baseUrl}}/api/analyze
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="declaredOrigin"
+
+unknown
+--boundary
+Content-Disposition: form-data; name="medium"
+
+watercolor
+--boundary
+Content-Disposition: form-data; name="style"
+
+abstract
+--boundary
+Content-Disposition: form-data; name="subject"
+
+landscape
+--boundary
+Content-Disposition: form-data; name="image"; filename="sample.jpg"
+Content-Type: image/jpeg
+
+< ./sample.jpg
+--boundary--
+
+
+### -----------------------------------------------------------------------
+### Analyze artwork — minimal fields (only required)
+###
+### Replace ./sample.png with a real image file path.
+### -----------------------------------------------------------------------
+
+POST {{baseUrl}}/api/analyze
+Content-Type: multipart/form-data; boundary=boundary2
+
+--boundary2
+Content-Disposition: form-data; name="declaredOrigin"
+
+human
+--boundary2
+Content-Disposition: form-data; name="medium"
+
+oil
+--boundary2
+Content-Disposition: form-data; name="image"; filename="sample.png"
+Content-Type: image/png
+
+< ./sample.png
+--boundary2--
+
+
+### -----------------------------------------------------------------------
+### Analyze artwork — AI-generated digital art
+###
+### Replace ./sample.webp with a real image file path.
+### -----------------------------------------------------------------------
+
+POST {{baseUrl}}/api/analyze
+Content-Type: multipart/form-data; boundary=boundary3
+
+--boundary3
+Content-Disposition: form-data; name="declaredOrigin"
+
+ai_generated
+--boundary3
+Content-Disposition: form-data; name="medium"
+
+digital_art
+--boundary3
+Content-Disposition: form-data; name="style"
+
+photorealistic
+--boundary3
+Content-Disposition: form-data; name="subject"
+
+portrait
+--boundary3
+Content-Disposition: form-data; name="image"; filename="sample.webp"
+Content-Type: image/webp
+
+< ./sample.webp
+--boundary3--
+
+
+### -----------------------------------------------------------------------
+### OpenAPI docs (interactive Swagger UI)
+### -----------------------------------------------------------------------
+
+GET {{baseUrl}}/docs
