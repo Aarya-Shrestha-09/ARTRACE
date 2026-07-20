@@ -32,6 +32,7 @@ class Medium(StrEnum):
     INK = "ink"
     DIGITAL_ART = "digital_art"
     GRAFFITI = "graffiti"
+    PRINTMAKING = "printmaking"
     MIXED_MEDIA = "mixed_media"
     UNKNOWN = "unknown"
 
@@ -52,7 +53,7 @@ class OverallAssessment(StrEnum):
 class ScoresSchema(BaseModel):
     """Scoring breakdown for a provenance report."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     human_consistency: float = Field(..., alias="humanConsistency")
     ai_consistency: float = Field(..., alias="aiConsistency")
@@ -64,7 +65,7 @@ class ScoresSchema(BaseModel):
 class MetricsSchema(BaseModel):
     """Raw image-analysis metrics."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     fractal_dimension: float = Field(..., alias="fractalDimension")
     shannon_entropy: float = Field(..., alias="shannonEntropy")
@@ -76,12 +77,25 @@ class MetricsSchema(BaseModel):
     patch_complexity_variance: float = Field(..., alias="patchComplexityVariance")
     local_global_mismatch: float = Field(..., alias="localGlobalMismatch")
     scale_persistence: float = Field(..., alias="scalePersistence")
+    structural_stability: float = Field(..., alias="structuralStability")
+    residual_fractal_dim: float = Field(0.0, alias="residualFractalDim")
+    residual_entropy: float = Field(0.0, alias="residualEntropy")
+    residual_lacunarity: float = Field(0.0, alias="residualLacunarity")
+    minkowski_volume_max: float = Field(0.0, alias="minkowskiVolumeMax")
+    minkowski_boundary_max: float = Field(0.0, alias="minkowskiBoundaryMax")
+    euler_char_min: float = Field(0.0, alias="eulerCharMin")
+    euler_char_max: float = Field(0.0, alias="eulerCharMax")
+    percolation_threshold: float = Field(0.5, alias="percolationThreshold")
+    style_metrics: dict[str, float] | None = Field(None, alias="styleMetrics")
+    raw_curve_data: dict | None = Field(None, alias="rawCurveData")
+    fit_error: float | None = Field(None, alias="fitError")
+    scaling_range: list[float] | None = Field(None, alias="scalingRange")
 
 
 class ExplanationSchema(BaseModel):
     """Human-readable explanation of the analysis."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     summary: str
     key_findings: list[str] = Field(..., alias="keyFindings")
@@ -97,7 +111,7 @@ class ExplanationSchema(BaseModel):
 class ReportResponse(BaseModel):
     """Complete provenance report returned by the API."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     report_id: str = Field(..., alias="reportId")
     image_url: str = Field(..., alias="imageUrl")
@@ -119,7 +133,7 @@ class ReportResponse(BaseModel):
 class ReportListItem(BaseModel):
     """Summary item for the reports dashboard list."""
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     report_id: str = Field(..., alias="reportId")
     image_url: str = Field(..., alias="imageUrl")

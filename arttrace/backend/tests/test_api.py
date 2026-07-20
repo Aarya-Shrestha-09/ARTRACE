@@ -76,10 +76,40 @@ class TestAnalyzeEndpoint:
             "patchComplexityVariance",
             "localGlobalMismatch",
             "scalePersistence",
+            "structuralStability",
         ]
         for m in expected_metrics:
             assert m in metrics, f"Missing metric: {m}"
             assert isinstance(metrics[m], (int, float)), f"Metric {m} should be numeric"
+
+        # Check PCA residual metrics
+        pca_metrics = ["residualFractalDim", "residualEntropy", "residualLacunarity"]
+        for m in pca_metrics:
+            assert m in metrics, f"Missing PCA residual metric: {m}"
+            assert isinstance(metrics[m], (int, float)), f"PCA metric {m} should be numeric"
+
+        # Check Minkowski functional scalar metrics
+        mink_metrics = [
+            "minkowskiVolumeMax",
+            "minkowskiBoundaryMax",
+            "eulerCharMin",
+            "eulerCharMax",
+            "percolationThreshold",
+        ]
+        for m in mink_metrics:
+            assert m in metrics, f"Missing Minkowski metric: {m}"
+            assert isinstance(metrics[m], (int, float)), f"Minkowski metric {m} should be numeric"
+
+        # Minkowski curve data should be present in rawCurveData
+        raw_curve = metrics.get("rawCurveData")
+        assert raw_curve is not None, "rawCurveData should contain Minkowski curves"
+        assert "minkowski" in raw_curve
+        mink_curves = raw_curve["minkowski"]
+        assert "thresholds" in mink_curves
+        assert "volume" in mink_curves
+        assert "boundary" in mink_curves
+        assert "euler" in mink_curves
+        assert len(mink_curves["thresholds"]) > 0
 
         # Check explanation
         explanation = data["explanation"]
@@ -87,6 +117,22 @@ class TestAnalyzeEndpoint:
         assert isinstance(explanation["keyFindings"], list)
         assert isinstance(explanation["limitations"], list)
         assert "humanReviewRecommendation" in explanation
+
+        # Check style metrics (oil medium has a registered style module)
+        style_metrics = data["metrics"]["styleMetrics"]
+        assert style_metrics is not None, "Oil medium should produce styleMetrics"
+        assert isinstance(style_metrics, dict)
+        expected_style_keys = [
+            "wtmmHolderExponent",
+            "waveletLeaderSpectrumWidth",
+            "logCumulantC1",
+            "logCumulantC2",
+            "fractalTurbulenceIndex",
+            "anisotropicAsymmetryRatio",
+        ]
+        for k in expected_style_keys:
+            assert k in style_metrics, f"Missing oil style metric: {k}"
+            assert isinstance(style_metrics[k], (int, float)), f"Style metric {k} should be numeric"
 
     def test_analyze_minimal_fields(self, client, test_image_file):
         """POST /api/analyze with only required fields should succeed."""
@@ -104,6 +150,8 @@ class TestAnalyzeEndpoint:
         assert data["medium"] == "unknown"
         assert data["style"] is None
         assert data["subject"] is None
+        # No style module registered for "unknown" medium
+        assert data["metrics"]["styleMetrics"] is None
 
     def test_analyze_jpeg_image(self, client):
         """POST /api/analyze with a JPEG image should succeed."""
@@ -146,6 +194,95 @@ class TestAnalyzeEndpoint:
             data={"declaredOrigin": "human", "medium": "watercolor"},
         )
         assert response.status_code == 200
+        data = response.json()
+
+        # Watercolor medium should produce wicking-based style metrics
+        style_metrics = data["metrics"]["styleMetrics"]
+        assert style_metrics is not None, "Watercolor medium should produce styleMetrics"
+        expected_wc_keys = [
+            "bleedingEdgeDimension",
+            "wickingExponent",
+            "pigmentGranulation",
+            "wetDryBoundaryContrast",
+            "colorDiffusionEntropy",
+        ]
+        for k in expected_wc_keys:
+            assert k in style_metrics, f"Missing watercolor style metric: {k}"
+            assert isinstance(style_metrics[k], (int, float)), f"Watercolor metric {k} should be numeric"
+
+    def test_analyze_printmaking_style_metrics(self, client):
+        """POST /api/analyze with printmaking medium should return KPZ style metrics."""
+        img = Image.new("RGB", (100, 100), color=(20, 20, 20))
+        pixels = img.load()
+        assert pixels is not None
+        # Create high-contrast ink-like pattern for KPZ analysis
+        for x in range(100):
+            for y in range(100):
+                if (x + y) % 3 == 0:
+                    pixels[x, y] = (10, 10, 10)
+                else:
+                    pixels[x, y] = (240, 235, 220)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("woodcut.png", buf, "image/png")},
+            data={"declaredOrigin": "human", "medium": "printmaking"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+
+        style_metrics = data["metrics"]["styleMetrics"]
+        assert style_metrics is not None, "Printmaking medium should produce styleMetrics"
+        expected_pm_keys = [
+            "kpzRoughnessExponent",
+            "interfaceGrowthBeta",
+            "lineRugosity",
+            "carvingAsymmetry",
+            "inkAbsorptionVariance",
+        ]
+        for k in expected_pm_keys:
+            assert k in style_metrics, f"Missing printmaking style metric: {k}"
+            assert isinstance(style_metrics[k], (int, float)), f"Printmaking metric {k} should be numeric"
+
+    def test_analyze_watercolor_style_metrics(self, client):
+        """POST /api/analyze with watercolor medium should return wicking style metrics."""
+        img = Image.new("RGB", (100, 100), color=(180, 200, 230))
+        pixels = img.load()
+        assert pixels is not None
+        # Create soft-gradient watercolour-like pattern
+        for x in range(100):
+            for y in range(100):
+                r = min(255, 100 + int(x * 1.5))
+                g = min(255, 150 + int(y * 0.8))
+                b = min(255, 200 - int((x + y) * 0.3))
+                pixels[x, y] = (r, g, b)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("watercolor.png", buf, "image/png")},
+            data={"declaredOrigin": "human", "medium": "watercolor"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+
+        style_metrics = data["metrics"]["styleMetrics"]
+        assert style_metrics is not None, "Watercolor medium should produce styleMetrics"
+        expected_wc_keys = [
+            "bleedingEdgeDimension",
+            "wickingExponent",
+            "pigmentGranulation",
+            "wetDryBoundaryContrast",
+            "colorDiffusionEntropy",
+        ]
+        for k in expected_wc_keys:
+            assert k in style_metrics, f"Missing watercolor style metric: {k}"
+            assert isinstance(style_metrics[k], (int, float)), f"Watercolor metric {k} should be numeric"
 
     def test_reject_invalid_extension(self, client):
         """POST /api/analyze with a .gif should return 400."""
@@ -200,6 +337,24 @@ class TestAnalyzeEndpoint:
             data={"declaredOrigin": "human", "medium": "marble"},
         )
         assert response.status_code == 422
+
+    def test_reject_oversized_file(self, client, monkeypatch):
+        """POST /api/analyze with oversized file should return 400."""
+        # Monkeypatch the max upload size to 1KB for testing
+        monkeypatch.setattr("app.config.settings.max_upload_mb", 0)
+
+        img = Image.new("RGB", (100, 100), color=(128, 128, 128))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("big.png", buf, "image/png")},
+            data={"declaredOrigin": "human", "medium": "oil"},
+        )
+        assert response.status_code == 400
+        assert "too large" in response.json()["detail"].lower() or "File too large" in response.json()["detail"]
 
 
 class TestReportsEndpoints:
@@ -302,6 +457,192 @@ class TestReportsEndpoints:
         assert response.status_code == 404
 
 
+class TestDatabasePersistence:
+    """Tests that verify data is correctly persisted to the database."""
+
+    def test_report_persists_with_metrics(self, client):
+        """Verify report and metrics are saved to database and linked by report_id."""
+        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
+        pixels = img.load()
+        assert pixels is not None
+        for x in range(80):
+            for y in range(80):
+                pixels[x, y] = ((x * 3) % 256, (y * 5) % 256, (x + y) % 256)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+
+        # Create report
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("test.png", buf, "image/png")},
+            data={"declaredOrigin": "human", "medium": "oil", "style": "baroque", "subject": "still life"},
+        )
+        assert response.status_code == 200
+        created = response.json()
+        report_id = created["reportId"]
+
+        # Retrieve and compare
+        response = client.get(f"/api/reports/{report_id}")
+        assert response.status_code == 200
+        fetched = response.json()
+
+        assert fetched["reportId"] == report_id
+        assert fetched["declaredOrigin"] == "human"
+        assert fetched["medium"] == "oil"
+        assert fetched["style"] == "baroque"
+        assert fetched["subject"] == "still life"
+        assert fetched["scores"]["humanConsistency"] == created["scores"]["humanConsistency"]
+        assert fetched["metrics"]["fractalDimension"] == created["metrics"]["fractalDimension"]
+        assert fetched["explanation"]["summary"] == created["explanation"]["summary"]
+
+    def test_style_metrics_persist_and_roundtrip(self, client):
+        """Verify style metrics are serialized to DB and deserialized correctly on retrieval."""
+        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
+        pixels = img.load()
+        assert pixels is not None
+        for x in range(80):
+            for y in range(80):
+                pixels[x, y] = ((x * 3) % 256, (y * 5) % 256, (x + y) % 256)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+
+        # Create report with pencil medium (has sketch style module)
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("test.png", buf, "image/png")},
+            data={"declaredOrigin": "human", "medium": "pencil"},
+        )
+        assert response.status_code == 200
+        created = response.json()
+        report_id = created["reportId"]
+
+        # Verify style metrics exist in creation response
+        created_style = created["metrics"]["styleMetrics"]
+        assert created_style is not None, "Pencil medium should produce styleMetrics"
+        expected_sketch_keys = [
+            "richardsonRulerDimension",
+            "massRadiusScaling",
+            "shollBranchingDimension",
+            "normalizedPerimeterIndex",
+            "hurstExponent",
+        ]
+        for k in expected_sketch_keys:
+            assert k in created_style, f"Missing sketch style metric: {k}"
+
+        # Retrieve and compare — must survive DB round-trip
+        response = client.get(f"/api/reports/{report_id}")
+        assert response.status_code == 200
+        fetched = response.json()
+        fetched_style = fetched["metrics"]["styleMetrics"]
+        assert fetched_style is not None
+        assert fetched_style == created_style
+
+
+class TestResponseCamelCase:
+    """Tests that API responses use camelCase field names as specified."""
+
+    def test_analyze_response_uses_camel_case(self, client):
+        """POST /api/analyze response should use camelCase keys."""
+        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("test.png", buf, "image/png")},
+            data={"declaredOrigin": "human", "medium": "oil"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+
+        # Top-level camelCase keys
+        assert "reportId" in data
+        assert "imageUrl" in data
+        assert "declaredOrigin" in data
+        assert "createdAt" in data
+
+        # Scores camelCase
+        assert "humanConsistency" in data["scores"]
+        assert "aiConsistency" in data["scores"]
+        assert "overallAssessment" in data["scores"]
+
+        # Metrics camelCase
+        assert "fractalDimension" in data["metrics"]
+        assert "shannonEntropy" in data["metrics"]
+        assert "localEntropyVariance" in data["metrics"]
+        assert "fourierSpectralSlope" in data["metrics"]
+        assert "waveletEnergy" in data["metrics"]
+        assert "patchComplexityVariance" in data["metrics"]
+        assert "localGlobalMismatch" in data["metrics"]
+        assert "scalePersistence" in data["metrics"]
+
+        # PCA residual camelCase
+        assert "residualFractalDim" in data["metrics"]
+        assert "residualEntropy" in data["metrics"]
+        assert "residualLacunarity" in data["metrics"]
+
+        # Minkowski camelCase
+        assert "minkowskiVolumeMax" in data["metrics"]
+        assert "minkowskiBoundaryMax" in data["metrics"]
+        assert "eulerCharMin" in data["metrics"]
+        assert "eulerCharMax" in data["metrics"]
+        assert "percolationThreshold" in data["metrics"]
+
+        # Explanation camelCase
+        assert "keyFindings" in data["explanation"]
+        assert "humanReviewRecommendation" in data["explanation"]
+
+        # Verify NO snake_case keys leak through
+        raw_text = response.text
+        assert "report_id" not in raw_text
+        assert "image_url" not in raw_text
+        assert "human_consistency" not in raw_text
+        assert "ai_consistency" not in raw_text
+        assert "overall_assessment" not in raw_text
+        assert "created_at" not in raw_text
+        assert "key_findings" not in raw_text
+        assert "human_review_recommendation" not in raw_text
+        assert "residual_fractal_dim" not in raw_text
+        assert "residual_entropy" not in raw_text
+        assert "residual_lacunarity" not in raw_text
+        assert "minkowski_volume_max" not in raw_text
+        assert "minkowski_boundary_max" not in raw_text
+        assert "euler_char_min" not in raw_text
+        assert "euler_char_max" not in raw_text
+        assert "percolation_threshold" not in raw_text
+        assert "raw_curve_data" not in raw_text
+        assert "fit_error" not in raw_text
+        assert "scaling_range" not in raw_text
+
+    def test_reports_list_uses_camel_case(self, client):
+        """GET /api/reports response items should use camelCase keys."""
+        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        buf.seek(0)
+
+        client.post(
+            "/api/analyze",
+            files={"image": ("test.png", buf, "image/png")},
+            data={"declaredOrigin": "human", "medium": "oil"},
+        )
+
+        response = client.get("/api/reports")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) >= 1
+        item = data[0]
+
+        assert "reportId" in item
+        assert "imageUrl" in item
+        assert "declaredOrigin" in item
+        assert "overallAssessment" in item
+        assert "createdAt" in item
+
+
 class TestImageUrl:
     """Tests that imageUrl in responses is usable."""
 
@@ -324,3 +665,4 @@ class TestImageUrl:
         assert "/static/uploads/" in image_url
         # Should end with a valid extension
         assert image_url.endswith(".png")
+

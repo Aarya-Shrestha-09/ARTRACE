@@ -53,6 +53,7 @@ def run_analysis_and_save(
     scores = result["scores"]
     metrics_data = result["metrics"]
     explanation = result["explanation"]
+    style_metrics = result.get("styleMetrics")
 
     # Create the report
     report = Report(
@@ -90,6 +91,19 @@ def run_analysis_and_save(
         patch_complexity_variance=metrics_data["patchComplexityVariance"],
         local_global_mismatch=metrics_data["localGlobalMismatch"],
         scale_persistence=metrics_data["scalePersistence"],
+        structural_stability=metrics_data["structuralStability"],
+        residual_fractal_dim=metrics_data.get("residualFractalDim", 0.0),
+        residual_entropy=metrics_data.get("residualEntropy", 0.0),
+        residual_lacunarity=metrics_data.get("residualLacunarity", 0.0),
+        minkowski_volume_max=metrics_data.get("minkowskiVolumeMax", 0.0),
+        minkowski_boundary_max=metrics_data.get("minkowskiBoundaryMax", 0.0),
+        euler_char_min=metrics_data.get("eulerCharMin", 0.0),
+        euler_char_max=metrics_data.get("eulerCharMax", 0.0),
+        percolation_threshold=metrics_data.get("percolationThreshold", 0.5),
+        style_metrics_json=json.dumps(style_metrics) if style_metrics else None,
+        raw_curve_data=json.dumps(result.get("rawCurveData")) if result.get("rawCurveData") else None,
+        fit_error=result.get("fitError"),
+        scaling_range=json.dumps(result.get("scalingRange")) if result.get("scalingRange") else None,
     )
 
     db.add(metric)

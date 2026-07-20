@@ -37,8 +37,9 @@ except ImportError:
 
 local_binary_pattern = None
 threshold_otsu = None
+threshold_local = None
 try:
-    from skimage.filters import threshold_otsu
+    from skimage.filters import threshold_local, threshold_otsu
 
     _HAS_SKIMAGE = True
 except ImportError:
@@ -93,19 +94,37 @@ def _get_edge_map(gray: np.ndarray) -> np.ndarray:
 
 def _get_binary_map(gray: np.ndarray) -> np.ndarray:
     """
-    Compute a binary thresholded image.
+    Compute a binary thresholded image using dual-thresholding.
 
-    Uses Otsu's method (scikit-image) if available, otherwise simple mean threshold.
+    Combines Otsu's method (macro structures) with Gaussian adaptive
+    thresholding via ``threshold_local`` (micro textures). A pixel is
+    foreground if it exceeds *either* threshold (logical OR), capturing
+    both large-scale forms and fine-grained detail.
+
+    Falls back to simple mean threshold if scikit-image is unavailable.
     """
     if _HAS_SKIMAGE:
         assert threshold_otsu is not None
+        assert threshold_local is not None
         try:
-            thresh = threshold_otsu(gray)
+            otsu_thresh = threshold_otsu(gray)
         except ValueError:
-            thresh = 0.5
+            otsu_thresh = 0.5
+
+        # Adaptive local threshold for micro-textures
+        # block_size must be odd; 51 covers ~10% of a 512-wide image
+        block_size = 51
+        if min(gray.shape) < block_size:
+            block_size = max(3, min(gray.shape) // 2 * 2 + 1)  # ensure odd
+        local_thresh = threshold_local(gray, block_size=block_size, method="gaussian")
+
+        # Combine: pixel is foreground if it passes either threshold
+        global_mask = gray > otsu_thresh
+        local_mask = gray > local_thresh
+        return (global_mask | local_mask).astype(np.float64)
     else:
         thresh = gray.mean()
-    return (gray > thresh).astype(np.float64)
+        return (gray > thresh).astype(np.float64)
 
 
 def _split_patches(img: np.ndarray, patch_size: int = 64) -> list[np.ndarray]:
@@ -119,14 +138,18 @@ def _split_patches(img: np.ndarray, patch_size: int = 64) -> list[np.ndarray]:
 
 
 def _histogram_entropy(patch: np.ndarray, bins: int = 256) -> float:
-    """Compute Shannon entropy from intensity histogram of a patch."""
-    hist, _ = np.histogram(patch.ravel(), bins=bins, range=(0.0, 1.0), density=True)
-    hist = hist[hist > 0]
-    if len(hist) == 0:
+    """Compute Shannon entropy H = -Σ pᵢ log₂(pᵢ) from an intensity histogram.
+
+    Uses raw frequency counts divided by total count to form the discrete
+    probability distribution, avoiding the heavier ``density=True`` PDF
+    normalization.
+    """
+    counts, _ = np.histogram(patch.ravel(), bins=bins, range=(0.0, 1.0))
+    counts = counts[counts > 0]
+    if len(counts) == 0:
         return 0.0
-    # Normalize to probabilities
-    hist = hist / hist.sum()
-    return float(-np.sum(hist * np.log2(hist)))
+    probs = counts / counts.sum()
+    return float(-np.sum(probs * np.log2(probs)))
 
 
 # ---------------------------------------------------------------------------
@@ -139,16 +162,29 @@ def compute_fractal_dimension(gray: np.ndarray) -> float:
     """
     Estimate the fractal dimension using box-counting on the edge map.
 
+    Uses an **integral image (summed area table)** for O(1) box-sum queries,
+    replacing the previous O(N × size²) nested-loop approach.
+
     The fractal dimension measures self-similarity across scales. Human art
     often exhibits fractal-like structure (e.g., Jackson Pollock ~1.7).
+
+    Algorithm:
+        1. Build integral image I via cumulative sums.
+        2. For each box size s, compute all box sums in one vectorized step:
+           S = I[y2,x2] - I[y1,x2] - I[y2,x1] + I[y1,x1]
+        3. Count boxes where S > 0.
+        4. Linear regression on log(1/s) vs log(count) gives the fractal dim.
     """
     edge_map = _get_edge_map(gray)
     if edge_map.sum() == 0:
         return 1.0  # Flat image
 
-    # Box-counting: count boxes of decreasing size that contain edge pixels
     h, w = edge_map.shape
     min_dim = min(h, w)
+
+    # Build integral image with zero-padded top row and left column
+    integral = np.zeros((h + 1, w + 1), dtype=np.float64)
+    integral[1:, 1:] = np.cumsum(np.cumsum(edge_map, axis=0), axis=1)
 
     # Generate box sizes as powers of 2 from 2 to min_dim/2
     sizes = []
@@ -162,12 +198,22 @@ def compute_fractal_dimension(gray: np.ndarray) -> float:
 
     counts = []
     for size in sizes:
-        # Count non-empty boxes
-        count = 0
-        for y in range(0, h - size + 1, size):
-            for x in range(0, w - size + 1, size):
-                if edge_map[y : y + size, x : x + size].any():
-                    count += 1
+        # Vectorized box-sum via integral image
+        # Grid of top-left corners for non-overlapping boxes
+        y_starts = np.arange(0, h - size + 1, size)
+        x_starts = np.arange(0, w - size + 1, size)
+        y1, x1 = np.meshgrid(y_starts, x_starts, indexing="ij")
+        y2 = y1 + size
+        x2 = x1 + size
+
+        # O(1) box sum: I[y2,x2] - I[y1,x2] - I[y2,x1] + I[y1,x1]
+        box_sums = (
+            integral[y2, x2]
+            - integral[y1, x2]
+            - integral[y2, x1]
+            + integral[y1, x1]
+        )
+        count = int(np.count_nonzero(box_sums))
         counts.append(max(count, 1))
 
     # Linear regression on log-log plot: log(count) vs log(1/size)
@@ -196,26 +242,54 @@ def compute_lacunarity(gray: np.ndarray) -> float:
     """
     Compute lacunarity using a gliding-box method on a binary image.
 
-    Lacunarity measures the "gappiness" or heterogeneity of a texture.
-    Higher lacunarity indicates more heterogeneous spatial patterns.
+    Uses an **integral image** for exact box-mass computation, avoiding the
+    edge-padding artifacts of ``uniform_filter(mode='constant')``.
+
+    Lacunarity at scale r is computed from the first and second moments of
+    the box-mass distribution S over all valid (fully interior) windows:
+
+        Λ(r) = ⟨S²⟩ / ⟨S⟩²
+
+    where ⟨S⟩ = mean(S) and ⟨S²⟩ = mean(S²).  This is algebraically
+    equivalent to Var(S)/⟨S⟩² + 1 but expressed in the canonical form from
+    the research poster.
+
+    Returns the mean Λ across all scales.
     """
     binary = _get_binary_map(gray)
+    h, w = binary.shape
+
+    # Build integral image with zero-padded top row and left column
+    integral = np.zeros((h + 1, w + 1), dtype=np.float64)
+    integral[1:, 1:] = np.cumsum(np.cumsum(binary, axis=0), axis=1)
+
     box_sizes = [4, 8, 16, 32, 64]
     lacunarity_values = []
 
     for r in box_sizes:
-        if r >= min(binary.shape):
+        if r >= min(h, w):
             continue
 
-        # Gliding box: compute mass (sum of 1s) in each rxr window
-        # Using a uniform filter as a fast alternative to explicit loops
-        box_mass = ndimage.uniform_filter(binary, size=r, mode="constant") * (r * r)
+        # Vectorized gliding-box mass via integral image
+        # All valid top-left corners so the box is fully interior
+        y_starts = np.arange(0, h - r + 1)
+        x_starts = np.arange(0, w - r + 1)
+        y1, x1 = np.meshgrid(y_starts, x_starts, indexing="ij")
+        y2 = y1 + r
+        x2 = x1 + r
 
-        # Lacunarity for this scale: (variance / mean^2) + 1
-        mean_mass = box_mass.mean()
-        if mean_mass > 0:
-            var_mass = box_mass.var()
-            lac = (var_mass / (mean_mass**2)) + 1.0
+        # O(1) box sum per position
+        box_mass = (
+            integral[y2, x2]
+            - integral[y1, x2]
+            - integral[y2, x1]
+            + integral[y1, x1]
+        )
+
+        mean_s = box_mass.mean()
+        if mean_s > 0:
+            mean_s2 = (box_mass ** 2).mean()
+            lac = mean_s2 / (mean_s ** 2)
             lacunarity_values.append(lac)
 
     if not lacunarity_values:
@@ -429,6 +503,39 @@ def compute_scale_persistence(gray: np.ndarray) -> float:
     return float(np.mean(correlations))
 
 
+@_safe_metric
+def compute_structural_stability(gray: np.ndarray, n_perturbations: int = 30) -> float:
+    """
+    Measure structural stability under stochastic noise injection.
+
+    Adds Gaussian noise to the image ``n_perturbations`` times, computes
+    Shannon entropy of each perturbed version, and returns the standard
+    deviation of those entropies.  Lower values indicate that the image's
+    information content is robust to small perturbations — a hallmark of
+    genuine photographic or hand-crafted structure.  Higher values suggest
+    the detail is superficial and collapses under noise.
+
+    The noise is generated with a fixed seed (42) for reproducibility.
+
+    Args:
+        gray: 2D numpy array, float64, values in [0, 1].
+        n_perturbations: Number of noise injection rounds (default 30).
+
+    Returns:
+        Standard deviation of Shannon entropies across perturbations.
+    """
+    rng = np.random.default_rng(42)
+    entropies = np.empty(n_perturbations, dtype=np.float64)
+
+    for i in range(n_perturbations):
+        # Noise scaled to [0, 1] range (5.0/255.0 ≈ 0.0196)
+        noise = rng.normal(0, 5.0 / 255.0, size=gray.shape)
+        perturbed = np.clip(gray + noise, 0.0, 1.0)
+        entropies[i] = _histogram_entropy(perturbed)
+
+    return float(np.std(entropies))
+
+
 # ---------------------------------------------------------------------------
 # Convenience: compute all metrics at once
 # ---------------------------------------------------------------------------
@@ -436,7 +543,7 @@ def compute_scale_persistence(gray: np.ndarray) -> float:
 
 def compute_all_metrics(gray: np.ndarray) -> dict[str, float]:
     """
-    Compute all 10 image-analysis metrics on a preprocessed grayscale image.
+    Compute all 11 image-analysis metrics on a preprocessed grayscale image.
 
     Args:
         gray: 2D numpy array, float64, values in [0, 1], typically 512x512.
@@ -455,4 +562,5 @@ def compute_all_metrics(gray: np.ndarray) -> dict[str, float]:
         "patchComplexityVariance": compute_patch_complexity_variance(gray),
         "localGlobalMismatch": compute_local_global_mismatch(gray),
         "scalePersistence": compute_scale_persistence(gray),
+        "structuralStability": compute_structural_stability(gray),
     }

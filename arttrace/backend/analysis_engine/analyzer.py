@@ -19,6 +19,17 @@ import numpy as np
 from PIL import Image
 
 from analysis_engine.metrics import compute_all_metrics
+from analysis_engine.style_base import MEDIUM_TO_MODULE
+from analysis_engine.pca_preprocessing import compute_residual_metrics
+from analysis_engine.minkowski import compute_minkowski_functionals
+
+# Import style modules to trigger their register_module() calls
+import analysis_engine.oil_paintings  # noqa: F401  (registers oil, acrylic)
+import analysis_engine.poured_drip    # noqa: F401  (registers mixed_media)
+import analysis_engine.sketches       # noqa: F401  (registers pencil, ink)
+import analysis_engine.graffiti       # noqa: F401  (registers graffiti)
+import analysis_engine.printmaking    # noqa: F401  (registers printmaking)
+import analysis_engine.watercolors    # noqa: F401  (registers watercolor)
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +42,7 @@ ANALYSIS_SIZE = (512, 512)
 # ---------------------------------------------------------------------------
 
 
-def _preprocess_image(image_path: str) -> np.ndarray:
+def _preprocess_image(image_path: str) -> tuple[np.ndarray, np.ndarray]:
     """
     Load and preprocess an image for analysis.
 
@@ -40,14 +51,17 @@ def _preprocess_image(image_path: str) -> np.ndarray:
     2. Handle alpha channels by compositing onto white background.
     3. Convert to RGB.
     4. Resize to 512x512 with high-quality resampling.
-    5. Convert to grayscale (luminance).
-    6. Normalize intensity to [0.0, 1.0] float64.
+    5. Build RGB float64 array in [0, 1].
+    6. Convert to grayscale (luminance).
+    7. Normalize intensity to [0.0, 1.0] float64.
 
     Args:
         image_path: Path to the image file on disk.
 
     Returns:
-        2D numpy array of float64 values in [0, 1], shape (512, 512).
+        Tuple of (gray, rgb):
+            gray — 2D numpy array of float64 values in [0, 1], shape (512, 512).
+            rgb  — 3D numpy array of float64 values in [0, 1], shape (512, 512, 3).
 
     Raises:
         ValueError: If the image cannot be loaded or processed.
@@ -74,109 +88,193 @@ def _preprocess_image(image_path: str) -> np.ndarray:
     # Resize to analysis size
     img = img.resize(ANALYSIS_SIZE, Image.Resampling.LANCZOS)
 
+    # RGB float64 array in [0, 1]
+    rgb_array = np.array(img, dtype=np.float64) / 255.0
+
     # Convert to grayscale (luminance)
     img_gray = img.convert("L")
 
     # Convert to numpy float64 normalized to [0, 1]
     gray_array = np.array(img_gray, dtype=np.float64) / 255.0
 
-    return gray_array
+    return gray_array, rgb_array
 
 
 # ---------------------------------------------------------------------------
-# Placeholder heuristic scoring model
+# Statistical scoring model — Min-Max normalisation + two-sample t-test
 # ---------------------------------------------------------------------------
+
+# Population-derived bounds for Min-Max normalisation.
+# Each entry: (min_observed, max_observed)
+# ============================================================================
+# PLACEHOLDER STATISTICS — derived from published literature ranges.
+# TODO(ML_TEAM): Replace with empirically measured values from a curated
+# dataset of known human and AI artworks once available.
+# ============================================================================
+_METRIC_BOUNDS: dict[str, tuple[float, float]] = {
+    "fractalDimension":       (1.0,  2.0),
+    "shannonEntropy":         (0.0,  8.0),
+    "lacunarity":             (1.0,  5.0),
+    "edgeDensity":            (0.01, 0.35),
+    "localEntropyVariance":   (0.0,  3.0),
+    "fourierSpectralSlope":   (-5.0, 0.0),
+    "waveletEnergy":          (0.0,  1.0),
+    "patchComplexityVariance": (0.0, 0.3),
+    "localGlobalMismatch":    (0.0,  0.5),
+    "scalePersistence":       (0.0,  1.0),
+    "structuralStability":    (0.0,  0.5),
+}
+
+# Baseline population statistics for the two-sample t-test.
+# Each entry: (mean, std_dev) for the *normalised* metric value.
+# "human" and "ai" represent the reference populations.
+# ============================================================================
+# PLACEHOLDER STATISTICS — hand-estimated from literature.
+# TODO(ML_TEAM): Replace with empirically measured distribution parameters.
+# ============================================================================
+_HUMAN_POPULATION: dict[str, tuple[float, float]] = {
+    "fractalDimension":       (0.55, 0.15),   # centred around FD ≈ 1.55
+    "shannonEntropy":         (0.75, 0.10),    # ~6.0 bits
+    "lacunarity":             (0.35, 0.12),    # moderate gappiness
+    "edgeDensity":            (0.35, 0.15),    # ~0.12 raw
+    "localEntropyVariance":   (0.40, 0.15),    # uneven complexity
+    "fourierSpectralSlope":   (0.60, 0.12),    # slope ≈ -2.0
+    "waveletEnergy":          (0.55, 0.15),    # moderate detail energy
+    "patchComplexityVariance": (0.45, 0.15),   # uneven patches
+    "localGlobalMismatch":    (0.25, 0.10),    # low mismatch
+    "scalePersistence":       (0.70, 0.12),    # structure persists
+    "structuralStability":    (0.20, 0.10),    # low entropy std
+}
+
+_AI_POPULATION: dict[str, tuple[float, float]] = {
+    "fractalDimension":       (0.30, 0.18),    # extremes (low or high)
+    "shannonEntropy":         (0.50, 0.15),    # ~4.0 bits
+    "lacunarity":             (0.20, 0.10),    # more uniform
+    "edgeDensity":            (0.50, 0.18),    # can be higher
+    "localEntropyVariance":   (0.15, 0.10),    # uniform complexity
+    "fourierSpectralSlope":   (0.35, 0.15),    # deviates from -2.0
+    "waveletEnergy":          (0.35, 0.15),    # less texture
+    "patchComplexityVariance": (0.20, 0.12),   # uniform patches
+    "localGlobalMismatch":    (0.50, 0.15),    # higher mismatch
+    "scalePersistence":       (0.40, 0.15),    # structure fades
+    "structuralStability":    (0.50, 0.15),    # higher entropy std
+}
+
+# Weights for the composite score S = Σ wᵢ Mᵢ_norm
+_METRIC_WEIGHTS: dict[str, float] = {
+    "fractalDimension":       0.13,
+    "shannonEntropy":         0.09,
+    "lacunarity":             0.07,
+    "edgeDensity":            0.07,
+    "localEntropyVariance":   0.10,
+    "fourierSpectralSlope":   0.10,
+    "waveletEnergy":          0.09,
+    "patchComplexityVariance": 0.09,
+    "localGlobalMismatch":    0.07,
+    "scalePersistence":       0.09,
+    "structuralStability":    0.10,
+}
+
+
+def _min_max_normalize(value: float, vmin: float, vmax: float) -> float:
+    """Apply Min-Max normalisation: X_norm = (X - X_min) / (X_max - X_min).
+
+    Clamps the result to [0, 1].
+    """
+    if vmax <= vmin:
+        return 0.0
+    return max(0.0, min(1.0, (value - vmin) / (vmax - vmin)))
+
+
+def _two_sample_t(
+    sample_value: float,
+    pop_mean: float,
+    pop_std: float,
+    n: int = 30,
+) -> float:
+    """Compute a two-sample t-statistic comparing a single observation to a population.
+
+    Uses the formula  t = (x̄₁ − x̄₂) / (sₚ √(2/n))  where sₚ is the
+    pooled standard deviation.  For a single observation vs. a population
+    estimate we treat the observation as a degenerate sample (std≈0) so:
+
+        sₚ = pop_std   (conservative estimate)
+        t  = (sample_value − pop_mean) / (pop_std × √(2/n))
+
+    Returns the raw t-value (positive = sample > population mean).
+    """
+    if pop_std <= 0:
+        return 0.0
+    denominator = pop_std * np.sqrt(2.0 / n)
+    if denominator == 0:
+        return 0.0
+    return float((sample_value - pop_mean) / denominator)
 
 
 def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str) -> dict:
     """
-    Compute provenance scores from structural metrics.
+    Compute provenance scores from structural metrics using Min-Max
+    normalisation and a two-sample t-test composite model.
 
     ============================================================================
-    PLACEHOLDER HEURISTIC — NOT SCIENTIFICALLY VALIDATED
+    STATISTICAL SCORING MODEL
     ============================================================================
-    This function uses hand-tuned thresholds and weights to map image metrics
-    to human/AI consistency scores. It is a transparent placeholder designed
-    to produce plausible outputs for development.
+    This replaces the earlier hand-tuned heuristic with two principled steps:
 
-    TODO(ML_TEAM): Replace with a trained, validated classification model (e.g., a
-    logistic regression, random forest, or neural network trained on a curated
-    dataset of known human and AI artworks with ground-truth labels).
+    1. **Min-Max Normalisation**  — each raw metric is scaled to [0, 1]
+       using population-derived bounds:  X_norm = (X − X_min) / (X_max − X_min).
+
+    2. **Two-Sample T-Test**  — for each normalised metric, a t-statistic
+       is computed against both the "human" and "AI" reference populations.
+       The composite human score is a weighted sum of signed t-values
+       (positive t toward human, negative toward AI).
+
+    The population parameters are currently **placeholder estimates** derived
+    from published literature.  They MUST be replaced with empirically
+    measured values before production use.
     ============================================================================
-
-    Heuristic rationale (approximate, not validated):
-    - Higher fractal dimension → more consistent with human art
-    - Higher entropy → complex, but could be either
-    - Higher lacunarity → more heterogeneous, slightly more human-consistent
-    - Higher edge density variance (patch complexity variance) → more human
-    - Steeper spectral slope (closer to -2) → more natural/human
-    - Higher wavelet energy → more detail, slightly more human
-    - Higher local-global mismatch → potentially more AI (uniform local patterns)
-    - Higher scale persistence → more robust structure, more human-consistent
     """
 
-    # Extract individual metrics
-    fd = metrics.get("fractalDimension", 1.5)
-    entropy = metrics.get("shannonEntropy", 5.0)
-    lac = metrics.get("lacunarity", 1.5)
-    ed = metrics.get("edgeDensity", 0.1)
-    lev = metrics.get("localEntropyVariance", 0.5)
-    fss = metrics.get("fourierSpectralSlope", -2.0)
-    we = metrics.get("waveletEnergy", 0.5)
-    pcv = metrics.get("patchComplexityVariance", 0.1)
-    lgm = metrics.get("localGlobalMismatch", 0.1)
-    sp = metrics.get("scalePersistence", 0.5)
+    # --- Step 1: Min-Max normalise every metric ---------------------------------
+    normalised: dict[str, float] = {}
+    for name, bounds in _METRIC_BOUNDS.items():
+        raw = metrics.get(name, 0.0)
+        normalised[name] = _min_max_normalize(raw, bounds[0], bounds[1])
 
-    # --- Compute individual signal scores (0-1 range, higher = more human-like) ---
+    # --- Step 2: Two-sample t-test per metric -----------------------------------
+    t_human_scores: list[float] = []
+    t_ai_scores: list[float] = []
+    weight_list: list[float] = []
 
-    # Fractal dimension: human art tends toward 1.3-1.8; AI tends to extremes
-    fd_signal = 1.0 - abs(fd - 1.55) / 0.55  # Peak at 1.55
+    for name in _METRIC_BOUNDS:
+        norm_val = normalised[name]
+        h_mean, h_std = _HUMAN_POPULATION[name]
+        a_mean, a_std = _AI_POPULATION[name]
+        w = _METRIC_WEIGHTS.get(name, 0.0)
 
-    # Shannon entropy: moderate entropy is common; very low or very high is unusual
-    ent_signal = 1.0 - abs(entropy - 6.0) / 4.0  # Peak around 6.0
+        # t-statistic: how far is the normalised value from each population?
+        t_vs_human = _two_sample_t(norm_val, h_mean, h_std)
+        t_vs_ai = _two_sample_t(norm_val, a_mean, a_std)
 
-    # Lacunarity: higher = more heterogeneous = slightly more human
-    lac_signal = min(lac / 3.0, 1.0)
+        # A positive t_vs_human means the sample is *above* the human mean;
+        # we want closeness, so use negative absolute distance.
+        # Score = how much closer to human than to AI.
+        human_distance = abs(t_vs_human)
+        ai_distance = abs(t_vs_ai)
 
-    # Edge density: moderate range typical of detailed art
-    ed_signal = 1.0 - abs(ed - 0.12) / 0.15
+        # If closer to human (smaller |t|), this contributes positively
+        metric_human_signal = ai_distance / (human_distance + ai_distance + 1e-9)
 
-    # Local entropy variance: higher = uneven complexity = more human
-    lev_signal = min(lev / 2.0, 1.0)
+        t_human_scores.append(metric_human_signal)
+        t_ai_scores.append(1.0 - metric_human_signal)
+        weight_list.append(w)
 
-    # Spectral slope: natural images ~-2.0; AI may deviate
-    fss_signal = 1.0 - abs(fss - (-2.0)) / 2.0
+    # --- Step 3: Weighted composite score  S = Σ wᵢ Mᵢ -------------------------
+    total_weight = sum(weight_list)
+    if total_weight == 0:
+        total_weight = 1.0
 
-    # Wavelet energy: higher detail energy = more textured
-    we_signal = min(we / 0.8, 1.0)
-
-    # Patch complexity variance: higher = more uneven = more human
-    pcv_signal = min(pcv / 0.15, 1.0)
-
-    # Local-global mismatch: lower = more coherent = more human
-    lgm_signal = 1.0 - min(lgm / 0.5, 1.0)
-
-    # Scale persistence: higher = structure survives blur = more human
-    sp_signal = max(sp, 0.0)
-
-    # Clamp all signals to [0, 1]
-    signals = [
-        fd_signal,
-        ent_signal,
-        lac_signal,
-        ed_signal,
-        lev_signal,
-        fss_signal,
-        we_signal,
-        pcv_signal,
-        lgm_signal,
-        sp_signal,
-    ]
-    signals = [max(0.0, min(1.0, s)) for s in signals]
-
-    # Weighted average for human consistency
-    weights = [0.15, 0.10, 0.08, 0.08, 0.12, 0.12, 0.10, 0.10, 0.08, 0.07]
-    human_raw = sum(s * w for s, w in zip(signals, weights, strict=False)) / sum(weights)
+    human_raw = sum(s * w for s, w in zip(t_human_scores, weight_list)) / total_weight
 
     # Scale to 0-100
     human_consistency = round(human_raw * 100, 1)
@@ -185,8 +283,8 @@ def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str
     # Uncertainty: higher when scores are close to 50/50
     uncertainty = round((1.0 - abs(human_raw - 0.5) * 2) * 100, 1)
 
-    # Confidence: inverse of uncertainty, also penalized if metrics are at extremes
-    signal_spread = float(np.std(signals))
+    # Confidence: inverse of uncertainty, boosted by signal agreement
+    signal_spread = float(np.std(t_human_scores))
     confidence_raw = (1.0 - uncertainty / 100.0) * 0.7 + min(signal_spread / 0.3, 1.0) * 0.3
     confidence = round(max(10.0, min(90.0, confidence_raw * 100)), 1)
 
@@ -309,6 +407,20 @@ def _generate_explanation(
             f"natural scenes and human-created imagery."
         )
 
+    ss = metrics.get("structuralStability", 0)
+    if ss < 0.05:
+        findings.append(
+            f"Low structural stability variance ({ss:.4f}) indicates the image's "
+            f"information content is robust to noise perturbation, a hallmark of "
+            f"genuine photographic or hand-crafted structure."
+        )
+    elif ss > 0.15:
+        findings.append(
+            f"High structural stability variance ({ss:.4f}) suggests the image's "
+            f"detail may be superficial and sensitive to noise perturbation, which "
+            f"is sometimes observed in AI-generated outputs."
+        )
+
     if not findings:
         findings.append(
             "The image metrics fall within typical ranges and do not show strong "
@@ -319,8 +431,9 @@ def _generate_explanation(
     limitations = [
         "This analysis uses structural image metrics only and cannot detect "
         "semantic or contextual indicators of origin.",
-        "The scoring model is a placeholder heuristic and has not been validated "
-        "against a ground-truth dataset. Results should be treated as preliminary.",
+        "The scoring model uses placeholder population statistics for Min-Max "
+        "normalisation and t-test comparisons. These MUST be replaced with "
+        "empirically measured values before production use.",
         "Artistic techniques, post-processing, compression artifacts, and image "
         "editing can significantly affect metric values.",
         "This system cannot distinguish between AI-assisted and fully AI-generated "
@@ -380,6 +493,7 @@ def _mock_analysis_result() -> dict:
             "patchComplexityVariance": 0.0,
             "localGlobalMismatch": 0.0,
             "scalePersistence": 0.0,
+            "structuralStability": 0.0,
         },
         "scores": {
             "humanConsistency": 50.0,
@@ -407,6 +521,10 @@ def _mock_analysis_result() -> dict:
                 "re-uploading the image or contact support for assistance."
             ),
         },
+        "styleMetrics": None,
+        "rawCurveData": None,
+        "fitError": None,
+        "scalingRange": None,
     }
 
 
@@ -445,20 +563,63 @@ def analyze_artwork(
     """
     try:
         # Step 1: Preprocess
-        gray = _preprocess_image(image_path)
+        gray, rgb = _preprocess_image(image_path)
         logger.info(
-            "Preprocessed image: shape=%s, range=[%.3f, %.3f]", gray.shape, gray.min(), gray.max()
+            "Preprocessed image: gray=%s, rgb=%s, range=[%.3f, %.3f]",
+            gray.shape, rgb.shape, gray.min(), gray.max(),
         )
 
-        # Step 2: Compute metrics
+        # Step 2: Compute foundational metrics
         metrics = compute_all_metrics(gray)
         logger.info("Computed metrics: %s", {k: round(v, 4) for k, v in metrics.items()})
 
-        # Step 3: Score
+        # Step 2.5: PCA residual metrics (subtle AI artifact detection)
+        try:
+            residual_metrics = compute_residual_metrics(gray)
+            metrics.update(residual_metrics)
+            logger.info("Computed PCA residual metrics: %s", {
+                k: round(v, 4) for k, v in residual_metrics.items()
+            })
+        except Exception as e:
+            logger.warning("PCA residual metrics failed: %s", e)
+
+        # Step 2.75: Minkowski functionals (phase-percolation analysis)
+        raw_curve_data: dict | None = None
+        try:
+            mink_result = compute_minkowski_functionals(gray)
+            # Extract scalar metrics into foundational metrics
+            for key in ["minkowskiVolumeMax", "minkowskiBoundaryMax",
+                        "eulerCharMin", "eulerCharMax", "percolationThreshold"]:
+                metrics[key] = mink_result.get(key, 0.0)
+            # Store curve data for rawCurveData
+            curves = mink_result.get("curves", {})
+            if curves:
+                raw_curve_data = {"minkowski": curves}
+            logger.info("Computed Minkowski functionals: volume_max=%.4f, euler_range=[%.4f, %.4f], percolation=%.4f",
+                mink_result.get("minkowskiVolumeMax", 0.0),
+                mink_result.get("eulerCharMin", 0.0),
+                mink_result.get("eulerCharMax", 0.0),
+                mink_result.get("percolationThreshold", 0.5),
+            )
+        except Exception as e:
+            logger.warning("Minkowski functional computation failed: %s", e)
+
+        # Step 3: Compute style-specific metrics (if module registered for this medium)
+        style_metrics: dict[str, float] | None = None
+        style_func = MEDIUM_TO_MODULE.get(medium)
+        if style_func is not None:
+            style_metrics = style_func(gray, rgb)
+            logger.info("Computed style metrics for medium '%s': %s", medium, {
+                k: round(v, 4) for k, v in style_metrics.items()
+            })
+        else:
+            logger.info("No style module registered for medium '%s'; skipping.", medium)
+
+        # Step 4: Score
         scores = _compute_scores(metrics, medium, declared_origin)
         logger.info("Computed scores: %s", scores)
 
-        # Step 4: Explain
+        # Step 5: Explain
         explanation = _generate_explanation(
             metrics, scores, medium, declared_origin, style, subject
         )
@@ -467,8 +628,12 @@ def analyze_artwork(
             "metrics": metrics,
             "scores": scores,
             "explanation": explanation,
+            "styleMetrics": style_metrics,
+            "rawCurveData": raw_curve_data,
+            "fitError": None,  # Populated by individual modules when applicable
+            "scalingRange": None,  # Populated by individual modules when applicable
         }
 
     except Exception as e:
-        logger.error("Analysis engine failed for '%s': %s", image_path, e, exc_info=True)
+        logger.warning("Analysis engine failed for '%s': %s — falling back to mock result", image_path, e, exc_info=True)
         return _mock_analysis_result()

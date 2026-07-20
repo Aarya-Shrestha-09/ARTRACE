@@ -141,3 +141,66 @@ curl -X POST "http://localhost:8000/api/analyze" \
 ```
 
 *Note: This API is designed to be consumed by a separate frontend application.*
+
+---
+
+## Inspecting the SQLite Database
+
+The database file is created at `backend/arttrace.db`. You can inspect it with:
+
+### VS Code Extension
+Install the **SQLite Viewer** extension and open `arttrace.db` directly.
+
+### Command Line
+```bash
+# List tables
+sqlite3 arttrace.db ".tables"
+
+# View reports
+sqlite3 arttrace.db "SELECT id, medium, overall_assessment, created_at FROM reports;"
+
+# View metrics for a report
+sqlite3 arttrace.db "SELECT * FROM metrics WHERE report_id = '<REPORT_ID>';"
+
+# Schema
+sqlite3 arttrace.db ".schema reports"
+sqlite3 arttrace.db ".schema metrics"
+```
+
+---
+
+## Running Tests
+
+The test suite uses **pytest** with an in-memory SQLite database and temporary upload directory so no state leaks between tests.
+
+```bash
+# Run all tests with verbose output
+pytest tests/ -v
+
+# Run a specific test class
+pytest tests/test_api.py::TestAnalyzeEndpoint -v
+
+# Run with short traceback
+pytest tests/ -v --tb=short
+```
+
+The test suite covers:
+- Health check endpoint
+- Valid image upload (PNG, JPEG, WebP, RGBA)
+- Full report JSON shape validation
+- camelCase field name verification
+- Invalid file type rejection
+- Invalid MIME type rejection
+- Empty file rejection
+- Oversized file rejection
+- Invalid enum validation (declaredOrigin, medium)
+- Report listing, retrieval, and deletion
+- Database persistence verification
+- Reverse chronological ordering
+
+---
+
+## Scoring Disclaimer
+
+> [!CAUTION]
+> The scoring logic is a **placeholder heuristic** that uses hand-tuned weights on structural image metrics. It is **not scientifically validated** and must not be used as evidence in any legal, academic, or professional context. It is designed solely for development and demonstration. A trained, validated classification model should replace it before any real-world deployment.

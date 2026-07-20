@@ -85,6 +85,31 @@ class Metric(Base):
     patch_complexity_variance: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     local_global_mismatch: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     scale_persistence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    structural_stability: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+
+    # PCA residual metrics (subtle AI artifact detection)
+    residual_fractal_dim: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    residual_entropy: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    residual_lacunarity: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+
+    # Minkowski functional scalar summaries
+    minkowski_volume_max: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    minkowski_boundary_max: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    euler_char_min: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    euler_char_max: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    percolation_threshold: Mapped[float] = mapped_column(Float, nullable=False, default=0.5)
+
+    # Flexible JSON blob for style-specific metrics (varies per medium)
+    style_metrics_json: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+
+    # Diagnostic curve data: log-log curves, angular profiles, Minkowski scans
+    raw_curve_data: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+
+    # Goodness-of-fit (R²) for primary log-log regression
+    fit_error: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+
+    # Physical scale bounds [ε_min, ε_max] used during regression (JSON array)
+    scaling_range: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
 
     # Relationship back to report
     report: Mapped["Report"] = relationship("Report", back_populates="metrics")
