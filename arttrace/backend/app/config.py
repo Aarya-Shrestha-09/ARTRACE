@@ -29,6 +29,12 @@ class Settings(BaseSettings):
     api_host: str = "0.0.0.0"
     api_port: int = 8000
 
+    # Security and Authentication
+    secret_key: str
+    encryption_key: str
+    access_token_expire_minutes: int = 30
+    algorithm: str = "HS256"
+
     @property
     def max_upload_bytes(self) -> int:
         """Maximum upload size in bytes."""

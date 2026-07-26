@@ -4,9 +4,56 @@ ArtTrace Pydantic schemas for API request/response validation.
 All response models use camelCase field aliases to match the specified API contract.
 """
 
+import re
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+# ---------------------------------------------------------------------------
+# Auth schemas
+# ---------------------------------------------------------------------------
+
+class UserCreate(BaseModel):
+    """Schema for registering a new user."""
+
+    username: str = Field(..., min_length=3, max_length=50)
+    password: str = Field(..., min_length=8)
+    email: EmailStr
+    phone: str | None = None
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, v: str) -> str:
+        """Ensure password has at least one number and one letter."""
+        if not re.search(r"[A-Za-z]", v) or not re.search(r"[0-9]", v):
+            raise ValueError("Password must contain at least one letter and one number")
+        return v
+
+
+class UserResponse(BaseModel):
+    """Schema for returning user data (with decrypted PII)."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    id: str
+    username: str
+    email: str
+    phone: str | None = None
+    created_at: str = Field(..., alias="createdAt")
+
+
+class Token(BaseModel):
+    """Schema for returning JWT access token."""
+
+    access_token: str
+    token_type: str = "bearer"
+
+
+class TokenData(BaseModel):
+    """Schema for data stored within the JWT token."""
+
+    username: str | None = None
+
 
 # ---------------------------------------------------------------------------
 # Enums for validated input fields

@@ -81,8 +81,10 @@ app.mount("/static/uploads", StaticFiles(directory=upload_dir), name="uploads")
 # Register API routers
 # ---------------------------------------------------------------------------
 from app.routes.analysis import router as analysis_router  # noqa: E402
+from app.routes.auth import router as auth_router  # noqa: E402
 from app.routes.reports import router as reports_router  # noqa: E402
 
+app.include_router(auth_router)
 app.include_router(analysis_router)
 app.include_router(reports_router)
 
