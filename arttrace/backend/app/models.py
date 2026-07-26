@@ -19,12 +19,44 @@ def _generate_uuid() -> str:
     return str(uuid.uuid4())
 
 
+class User(Base):
+    """Stores user authentication and profile data."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_generate_uuid)
+    username: Mapped[str] = mapped_column(String, unique=True, index=True, nullable=False)
+    hashed_password: Mapped[str] = mapped_column(String, nullable=False)
+
+    # Encrypted PII
+    encrypted_email: Mapped[str] = mapped_column(String, nullable=False)
+    encrypted_phone: Mapped[str | None] = mapped_column(String, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+
+    # Relationship to reports (one-to-many)
+    reports: Mapped[list["Report"]] = relationship(
+        "Report",
+        back_populates="user",
+    )
+
+    def __repr__(self) -> str:
+        return f"<User id={self.id!r} username={self.username!r}>"
+
+
 class Report(Base):
     """Stores an art provenance analysis report."""
 
     __tablename__ = "reports"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=_generate_uuid)
+    user_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     image_path: Mapped[str] = mapped_column(String, nullable=False)
     image_url: Mapped[str] = mapped_column(String, nullable=False)
     declared_origin: Mapped[str] = mapped_column(String, nullable=False)
@@ -58,6 +90,9 @@ class Report(Base):
         uselist=False,
         cascade="all, delete-orphan",
     )
+
+    # Relationship back to user
+    user: Mapped[Optional["User"]] = relationship("User", back_populates="reports")
 
     def __repr__(self) -> str:
         return (
