@@ -60,8 +60,6 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 # CORS middleware
 # ---------------------------------------------------------------------------
-# TODO: For production, restrict origins to the actual frontend domain.
-# Example: origins=["https://arttrace.example.com"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
