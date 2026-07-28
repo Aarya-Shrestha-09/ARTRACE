@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 # Target size for analysis (width, height)
 ANALYSIS_SIZE = (512, 512)
 
+# Enforce image size limit globally to prevent decompression bombs.
+# 89478485 pixels is approx 89 megapixels.
+Image.MAX_IMAGE_PIXELS = 89478485
+
 
 # ---------------------------------------------------------------------------
 # Image preprocessing
@@ -69,6 +73,8 @@ def _preprocess_image(image_path: str) -> tuple[np.ndarray, np.ndarray]:
     try:
         img = Image.open(image_path)
         img.load()  # Force full load to catch truncated images
+    except Image.DecompressionBombError as e:
+        raise ValueError(f"Image exceeds maximum allowed size: {e}") from e
     except Exception as e:
         raise ValueError(f"Failed to load image: {e}") from e
 
