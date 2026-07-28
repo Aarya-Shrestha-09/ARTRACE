@@ -149,7 +149,7 @@ def compute_wtmm_holder_exponent(gray: np.ndarray) -> float:
     """Estimate the dominant Hölder exponent via CWT modulus maxima.
 
     The Hölder exponent α characterises local regularity.
-    |W(a, b)| ∝ a^{α(b) + 1/2}  — we extract α from the median ridge slope.
+    $$|W(a, b)| \propto a^{\alpha(b) + 1/2}$$  — we extract α from the median ridge slope.
 
     For efficiency, we operate on 8 randomly-sampled rows of the image.
     """
@@ -208,7 +208,7 @@ def compute_wtmm_holder_exponent(gray: np.ndarray) -> float:
 def compute_wavelet_leader_spectrum_width(gray: np.ndarray) -> float:
     """Compute the multifractal singularity spectrum width Δα.
 
-    Δα = α_max − α_min from the Legendre transform of ζ(q).
+    $$\Delta\alpha = \alpha_{max} - \alpha_{min}$$ from the Legendre transform of ζ(q).
     Wider spectra indicate richer multifractal structure — typical of
     physical paint application.
     """
@@ -233,7 +233,7 @@ def compute_log_cumulant_c1(gray: np.ndarray) -> float:
     """Compute the first log-cumulant c₁ (smoothness) from ζ(q).
 
     c₁ is the linear coefficient in the polynomial expansion
-    ζ(q) = c₁q + (c₂/2)q² + ...
+    $$\zeta(q) \approx c_1 q + \frac{c_2}{2}q^2 + \dots$$
     """
     h = gray.shape[0]
     rng = np.random.default_rng(42)
@@ -276,7 +276,7 @@ def compute_log_cumulant_c2(gray: np.ndarray) -> float:
 def compute_fractal_turbulence_index(gray: np.ndarray) -> float:
     """Compute the Fractal Turbulence Index (FTI).
 
-    FTI = Δα × (1 − H(2))
+    $$FTI = \Delta\alpha \times (1 - H(2))$$
 
     where Δα is the singularity spectrum width and H(2) is the Hurst
     exponent estimated from the structure function at q=2.
@@ -315,7 +315,7 @@ def compute_anisotropic_asymmetry_ratio(gray: np.ndarray) -> float:
     For each angle θ ∈ [0°, 180°) in 15° steps:
     1. Rotate the luminance map by θ.
     2. Extract row profiles and compute wavelet-leader Δα(θ).
-    3. AAR = max_θ Δα(θ) / min_θ Δα(θ)
+    3. $$AAR = \frac{\max_\theta \Delta\alpha(\theta)}{\min_\theta \Delta\alpha(\theta)}$$
 
     AAR significantly > 1.0 indicates anisotropic brushwork — a hallmark
     of physical human painting.  AAR ≈ 1.0 indicates isotropic (uniform)

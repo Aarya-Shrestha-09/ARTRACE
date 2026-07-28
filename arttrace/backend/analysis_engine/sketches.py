@@ -126,7 +126,7 @@ def compute_richardson_ruler_dimension(gray: np.ndarray) -> float:
 def compute_mass_radius_scaling(gray: np.ndarray) -> float:
     """Compute mass-radius growth scaling exponent D_f.
 
-    M(R) = Σ Θ(R − |r − r_c|) ∝ R^{D_f}
+    $$M(R) = \sum \Theta(R - |r - r_c|) \propto R^{D_f}$$
 
     M(R) counts foreground pixels within radius R of the image centroid.
     D_f is extracted from log-log regression of R vs M(R).
@@ -160,7 +160,7 @@ def compute_mass_radius_scaling(gray: np.ndarray) -> float:
 def compute_sholl_branching_dimension(gray: np.ndarray) -> float:
     """Measure cross-hatching complexity via Sholl-type intersection scaling.
 
-    N_int(R) ∝ R^{D_branch}
+    $$N_{int}(R) \propto R^{D_{branch}}$$
 
     Counts the number of times edge contours intersect concentric circles
     of increasing radius R centred on the image centroid.
@@ -244,7 +244,7 @@ def compute_hurst_exponent(gray: np.ndarray) -> float:
     2. For segment sizes n, compute R(n)/S(n).
     3. Fit log(R/S) = H·log(n) + log(C).
 
-    The trace fractal dimension is D = 2 − H.
+    The trace fractal dimension is $$D = 2 - H$$.
     Returns H (typically in [0, 1]).
     """
     # Use row-mean profile as the 1D signal

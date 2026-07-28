@@ -4,11 +4,13 @@ ArtTrace Module F — Watercolors and Calligraphy.
 Computes 5 metrics focused on capillary wicking, pigment diffusion, and
 wet-media edge behavior governed by the Lucas-Washburn equation:
 
-    t = 4μx² / (dσcosθ)
+    $$t = \frac{4\mu x^2}{d \sigma \cos\theta}$$
 
-On fractal paper matrices, the bleeding edge x scales nonclassically:
+On fractal paper matrices, the bleeding edge x scales nonclassically over time t:
 
-    x ∝ t^m   where  m = 1 / (2·d_τ)
+    $$x \propto t^m \quad \text{where} \quad m = \frac{1}{2d_\tau}$$
+
+*(with typical wicking exponent $m \approx 0.35\text{--}0.50$)*
 
 Metrics:
 1. Bleeding Edge Fractal Dimension D  (Richardson's Ruler on colour boundaries)
@@ -211,7 +213,7 @@ def compute_wicking_exponent(gray: np.ndarray) -> float:
     if not radial_profiles:
         return 0.0
 
-    # Fit x ∝ t^m → log(grad) = -m * log(r) + C (gradient decreases with spread)
+    # Fit gradient spread: \log(\text{grad}) = -m \cdot \log(r) + C
     slopes: list[float] = []
     for r_arr, g_arr in radial_profiles:
         valid = (r_arr > 0) & (g_arr > 0)
