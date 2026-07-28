@@ -5,7 +5,7 @@ Computes 5 metrics based on the Kardar-Parisi-Zhang (KPZ) universality
 class of kinetic interface roughening, which governs physical carving and
 printing processes:
 
-    ∂h/∂t = ν∇²h + (λ/2)(∇h)² + η
+    $$\frac{\partial h}{\partial t} = \nu\nabla^2h + \frac{\lambda}{2}(\nabla h)^2 + \eta$$
 
 1. KPZ Roughness Exponent α  (interface width scaling)
 2. Interface Growth Exponent β  (dynamic growth scaling)
@@ -132,7 +132,7 @@ def compute_kpz_roughness_exponent(gray: np.ndarray) -> float:
     then fits:
         log(w(L)) = α log(L) + C
 
-    α ≈ 0.38 for the (2+1) KPZ universality class (physical carving).
+    $$\alpha \approx 0.38$$ for the (2+1) KPZ universality class (typical of physical carving).
     α → 1.0 for deterministic vector plotting.
     α → 0.0 for completely flat (digital) boundaries.
     """
@@ -185,7 +185,7 @@ def compute_interface_growth_beta(gray: np.ndarray) -> float:
     """Measure the dynamic growth exponent β.
 
     β describes how the interface width grows with increasing evaluation
-    area.  For KPZ in 2+1 dimensions, β ≈ 0.24.
+    area.  For KPZ in 2+1 dimensions, $$\beta \approx 0.24$$.
 
     Computed by measuring w(L) at different radii from the image centre
     and fitting the growth curve.

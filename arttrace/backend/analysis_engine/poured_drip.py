@@ -4,11 +4,11 @@ ArtTrace Module B — Poured, Drip, and Fluid-Dynamic Abstract Art.
 Computes 5 metrics focused on fluid mechanics, gravity-driven instability,
 and spatial heterogeneity (e.g., Pollock drip paintings):
 
-1. Bi-Fractal Scale Break (L_T transition threshold)
-2. Fine-to-Coarse Scaling Deviation Variance (s_d)
-3. Color-Space Box-Counting Fractal Dimension (D_color)
+1. Bi-Fractal Scale Break Threshold: $L_T$
+2. Fine-to-Coarse Scaling Deviation Variance: $s_d$
+3. Color-Space Box-Counting Fractal Dimension: $D_{color}$ (derived from $N(\epsilon) \propto \epsilon^{-D}$)
 4. Multi-Scale Compositional Score (CS)
-5. Gliding-Box Lacunarity (re-exported from foundational; here we compute
+5. Gliding-Box Lacunarity: Calculates structural gap distributions using color-weighted variants.
    the colour-weighted variant)
 """
 
@@ -78,14 +78,14 @@ def _box_counting_curve(binary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 @safe_metric
 def compute_bi_fractal_scale_break(gray: np.ndarray) -> float:
-    """Detect the bi-fractal scale-break threshold L_T.
+    """Detect the bi-fractal scale-break threshold $L_T$.
 
     Poured art exhibits two distinct fractal regimes: fine-scale dripping
     (D_D) and coarse-scale artist motion (D_A).  We fit a piecewise linear
     model to the log-log box-counting curve and find the break point that
     minimises the total residual.
 
-    Returns L_T (the scale at which the break occurs), normalised by image
+    Returns $L_T$ (the scale at which the break occurs), normalised by image
     size.  Returns 0.0 if no clear break is found.
     """
     from analysis_engine.metrics import _get_binary_map
@@ -127,12 +127,12 @@ def compute_bi_fractal_scale_break(gray: np.ndarray) -> float:
 
 @safe_metric
 def compute_scaling_deviation_variance(gray: np.ndarray) -> float:
-    """Compute fine-to-coarse scaling deviation variance s_d.
+    """Compute fine-to-coarse scaling deviation variance $s_d$.
 
-    s_d = sqrt(1/M × Σ deviation_i²) where deviations are residuals
+    $$s_d = \sqrt{\frac{1}{M} \sum \text{deviation}_i^2}$$ where deviations are residuals
     from the ideal linear log-log box-counting fit.
 
-    Higher s_d indicates structured, physically-motivated deviations from
+    Higher $s_d$ indicates structured, physically-motivated deviations from
     pure mathematical fractals — characteristic of real poured art.
     """
     from analysis_engine.metrics import _get_binary_map
@@ -151,15 +151,15 @@ def compute_scaling_deviation_variance(gray: np.ndarray) -> float:
     predicted = slope * log_s + intercept
     deviations = log_n - predicted
 
-    # s_d = RMS deviation
+    # $s_d$ = RMS deviation
     return float(np.sqrt(np.mean(deviations ** 2)))
 
 
 @safe_metric
 def compute_color_space_fractal_dim(gray: np.ndarray, rgb: np.ndarray) -> float:
-    """Compute fractal dimension of the 3D RGB colour point cloud.
+    """Compute Color-Space Box-Counting Fractal Dimension $D_{color}$.
 
-    D_color = lim_{ε→0} log(N_color(ε)) / log(1/ε)
+    Derived from $$N(\epsilon) \propto \epsilon^{-D_{color}}$$
 
     Operates on the unique colours present in the image, treated as
     points in the [0,1]³ colour cube.  Uses box-counting in 3D.

@@ -194,8 +194,10 @@ def _two_sample_t(
 ) -> float:
     """Compute a two-sample t-statistic comparing a single observation to a population.
 
-    Uses the formula  t = (x̄₁ − x̄₂) / (sₚ √(2/n))  where sₚ is the
-    pooled standard deviation.  For a single observation vs. a population
+    Uses the formula:
+    $$t = \frac{\bar{x}_1 - \bar{x}_2}{s_p \sqrt{2/n}}$$
+
+    where sₚ is the pooled standard deviation. For a single observation vs. a population
     estimate we treat the observation as a degenerate sample (std≈0) so:
 
         sₚ = pop_std   (conservative estimate)

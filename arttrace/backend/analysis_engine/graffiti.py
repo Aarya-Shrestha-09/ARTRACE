@@ -113,7 +113,7 @@ def compute_perimeter_area_dimension(gray: np.ndarray) -> float:
 def compute_correlation_dimension(gray: np.ndarray) -> float:
     """Compute the ensemble correlation dimension D_e.
 
-    C(r) = (2 / N(N−1)) × Σ_{i<j} Θ(r − |x_i − x_j|) ∝ r^{D_e}
+    $$C(r) = \frac{2}{N(N-1)} \sum_{i<j} \Theta(r - |x_i - x_j|) \propto r^{D_e}$$
 
     Uses centroids of connected components as the point set.
     D_e characterises the spatial clustering of splatter droplets.
@@ -164,7 +164,7 @@ def compute_correlation_dimension(gray: np.ndarray) -> float:
 def compute_dla_growth_exponent(gray: np.ndarray) -> float:
     """Compute the DLA (Diffusion-Limited Aggregation) growth exponent.
 
-    N(t) ∝ t^α  where α = D_f / 2
+    $$N(t) \propto t^\alpha \quad \text{where} \quad \alpha = \frac{D_f}{2}$$
 
     We estimate D_f via the mass-radius relationship of the largest
     connected component (the main spray aggregate), then derive α.
@@ -213,7 +213,7 @@ def compute_dla_growth_exponent(gray: np.ndarray) -> float:
 def compute_sas_exponent(gray: np.ndarray) -> float:
     """Compute the Small-Angle Scattering (SAS) exponent τ.
 
-    I(q) ∝ q^{−τ}
+    $$I(q) \propto q^{-\tau}$$
 
     where I(q) is the radially-averaged power spectrum intensity at spatial
     frequency q.  The exponent distinguishes mass fractals (τ = D_f) from
