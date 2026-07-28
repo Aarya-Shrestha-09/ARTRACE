@@ -27,7 +27,7 @@ router = APIRouter(prefix="/api", tags=["analysis"])
 
 
 @router.post("/analyze", response_model=ReportResponse)
-async def analyze_artwork(
+def analyze_artwork(
     request: Request,
     image: UploadFile = File(..., description="Artwork image file (jpg, jpeg, png, webp)"),
     declaredOrigin: DeclaredOrigin = Form(..., description="Declared origin of the artwork"),
