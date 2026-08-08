@@ -50,9 +50,8 @@ async def analyze_artwork(
     file_path, filename = save_upload(image, upload_dir)
 
     # Build the public image URL
-    # Use the request's base URL so the URL works from any frontend
-    base_url = str(request.base_url).rstrip("/")
-    image_url = f"{base_url}/static/uploads/{filename}"
+    # Use relative URLs to prevent Host Header Injection vulnerabilities
+    image_url = f"/static/uploads/{filename}"
 
     # Run the analysis and save to database
     report = run_analysis_and_save(

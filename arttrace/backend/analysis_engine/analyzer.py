@@ -67,6 +67,8 @@ def _preprocess_image(image_path: str) -> tuple[np.ndarray, np.ndarray]:
         ValueError: If the image cannot be loaded or processed.
     """
     try:
+        # Enforce safe image pixel limit to prevent decompression bombs (e.g., max ~89 megapixels)
+        Image.MAX_IMAGE_PIXELS = 89478485
         img = Image.open(image_path)
         img.load()  # Force full load to catch truncated images
     except Exception as e:
