@@ -21,9 +21,8 @@ class Settings(BaseSettings):
     # Maximum upload file size in megabytes
     max_upload_mb: int = 25
 
-    # TODO: For production, restrict CORS to the actual frontend domain
-    # e.g., "https://arttrace.example.com"
-    cors_origins: str = "*"
+    # For production, restrict CORS to the actual frontend domain via env var
+    cors_origins: str = "http://localhost,http://127.0.0.1,http://localhost:8000"
 
     # API server host and port (used when running via __main__ or scripts)
     api_host: str = "0.0.0.0"

@@ -57,11 +57,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    response.headers["X-XSS-Protection"] = "1; mode=block"
+    return response
+
 # ---------------------------------------------------------------------------
 # CORS middleware
+
 # ---------------------------------------------------------------------------
-# TODO: For production, restrict origins to the actual frontend domain.
-# Example: origins=["https://arttrace.example.com"]
+# CORS is restricted to localhost by default, overrideable by environment variables.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
