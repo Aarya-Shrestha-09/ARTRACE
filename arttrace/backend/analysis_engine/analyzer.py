@@ -18,6 +18,9 @@ import logging
 import numpy as np
 from PIL import Image
 
+# Enforce a safe MAX_IMAGE_PIXELS limit globally to prevent decompression bomb vulnerabilities.
+Image.MAX_IMAGE_PIXELS = 89478485
+
 from analysis_engine.metrics import compute_all_metrics
 from analysis_engine.style_base import MEDIUM_TO_MODULE
 from analysis_engine.pca_preprocessing import compute_residual_metrics
