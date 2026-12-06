@@ -25,6 +25,21 @@ class Settings(BaseSettings):
     # e.g., "https://arttrace.example.com"
     cors_origins: str = "*"
 
+    # Largest image accepted, in pixels (blocks small files that decode huge)
+    max_image_pixels: int = 40_000_000
+
+    # Analyses allowed to run at once, and per-IP uploads per minute
+    max_concurrent_analyses: int = 2
+    rate_limit_per_minute: int = 10
+
+    # Admin key for listing all reports and managing legacy reports.
+    # Empty disables admin access entirely.
+    admin_api_key: str = ""
+
+    # Deleted reports are kept here this long so they can be restored
+    trash_dir: str = "uploads_trash"
+    delete_retention_days: int = 30
+
     # API server host and port (used when running via __main__ or scripts)
     api_host: str = "0.0.0.0"
     api_port: int = 8000

@@ -51,6 +51,10 @@ class Report(Base):
         default=lambda: datetime.now(UTC),
     )
 
+    # Access control and soft delete
+    owner_token_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
     # Relationship to metrics (one-to-one)
     metrics: Mapped[Optional["Metric"]] = relationship(
         "Metric",

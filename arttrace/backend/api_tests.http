@@ -23,6 +23,7 @@ GET {{baseUrl}}/
 ### -----------------------------------------------------------------------
 
 GET {{baseUrl}}/api/reports
+X-Admin-Key: <ADMIN_API_KEY>
 
 
 ### -----------------------------------------------------------------------
@@ -31,6 +32,7 @@ GET {{baseUrl}}/api/reports
 ### -----------------------------------------------------------------------
 
 GET {{baseUrl}}/api/reports/<REPORT_ID>
+X-Owner-Token: <OWNER_TOKEN>
 
 
 ### -----------------------------------------------------------------------
@@ -39,6 +41,13 @@ GET {{baseUrl}}/api/reports/<REPORT_ID>
 ### -----------------------------------------------------------------------
 
 DELETE {{baseUrl}}/api/reports/<REPORT_ID>
+X-Owner-Token: <OWNER_TOKEN>
+
+
+### Restore a deleted report (within DELETE_RETENTION_DAYS)
+
+POST {{baseUrl}}/api/reports/<REPORT_ID>/restore
+X-Owner-Token: <OWNER_TOKEN>
 
 
 ### -----------------------------------------------------------------------

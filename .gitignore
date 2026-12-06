@@ -56,6 +56,7 @@ __pycache__/
 arttrace.db
 arttrace/backend/uploads/*
 !arttrace/backend/uploads/.gitkeep
+arttrace/backend/uploads_trash/
 .pytest_cache/
 .ruff_cache/
 venv/

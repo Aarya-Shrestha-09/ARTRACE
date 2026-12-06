@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import create_tables
+from app.database import SessionLocal, create_tables
 
 # Configure logging
 logging.basicConfig(
@@ -37,6 +37,13 @@ async def lifespan(app: FastAPI):
     upload_dir = os.path.abspath(settings.upload_dir)
     os.makedirs(upload_dir, exist_ok=True)
     logger.info("Upload directory: %s", upload_dir)
+
+    from app.routes.reports import purge_expired
+
+    with SessionLocal() as db:
+        purged = purge_expired(db)
+    if purged:
+        logger.info("Purged %d reports past the delete retention window.", purged)
 
     yield
 
@@ -62,13 +69,23 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 # TODO: For production, restrict origins to the actual frontend domain.
 # Example: origins=["https://arttrace.example.com"]
+# Credentials are only allowed with an explicit origin list: with "*" Starlette
+# would echo back any website's origin and let it act as a signed-in user.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
+    allow_credentials=settings.cors_origin_list != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """Stop browsers from guessing content types (e.g. running a file as HTML)."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
 
 # ---------------------------------------------------------------------------
 # Static file serving for uploaded images

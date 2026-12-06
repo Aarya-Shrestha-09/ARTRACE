@@ -17,6 +17,10 @@ from app.models import Metric, Report
 logger = logging.getLogger(__name__)
 
 
+class AnalysisFailedError(Exception):
+    """The engine could not analyze the image (it fell back to a mock result)."""
+
+
 def run_analysis_and_save(
     db: Session,
     image_path: str,
@@ -25,6 +29,7 @@ def run_analysis_and_save(
     medium: str,
     style: str | None = None,
     subject: str | None = None,
+    owner_token_hash: str | None = None,
 ) -> Report:
     """
     Run the analysis engine on an uploaded image and persist results to the database.
@@ -50,6 +55,9 @@ def run_analysis_and_save(
         subject=subject,
     )
 
+    if result.get("isMock"):
+        raise AnalysisFailedError(image_path)
+
     scores = result["scores"]
     metrics_data = result["metrics"]
     explanation = result["explanation"]
@@ -73,6 +81,7 @@ def run_analysis_and_save(
         limitations=json.dumps(explanation["limitations"]),
         human_review_recommendation=explanation["humanReviewRecommendation"],
         created_at=datetime.now(UTC),
+        owner_token_hash=owner_token_hash,
     )
 
     db.add(report)

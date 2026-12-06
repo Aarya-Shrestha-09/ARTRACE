@@ -6,7 +6,7 @@ SQLAlchemy engine and session configuration for SQLite.
 
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import settings
@@ -35,6 +35,13 @@ def create_tables() -> None:
     """Create all database tables. Safe to call multiple times — only creates
     tables that don't already exist."""
     Base.metadata.create_all(bind=engine)
+    # create_all never alters existing tables: add columns introduced later
+    # so existing databases keep working (and keep their data).
+    existing = {c["name"] for c in inspect(engine).get_columns("reports")}
+    with engine.begin() as conn:
+        for name, ddl in (("owner_token_hash", "VARCHAR"), ("deleted_at", "DATETIME")):
+            if name not in existing:
+                conn.execute(text(f"ALTER TABLE reports ADD COLUMN {name} {ddl}"))
 
 
 def get_db() -> Generator[Session, None, None]:

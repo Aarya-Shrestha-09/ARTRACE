@@ -9,6 +9,8 @@ import io
 
 from PIL import Image
 
+ADMIN = {"X-Admin-Key": "test-admin-key"}
+
 
 class TestHealthCheck:
     """Tests for the health check endpoint."""
@@ -382,7 +384,7 @@ class TestReportsEndpoints:
 
     def test_list_reports_empty(self, client):
         """GET /api/reports with no reports should return an empty list."""
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.status_code == 200
         assert response.json() == []
 
@@ -390,7 +392,7 @@ class TestReportsEndpoints:
         """GET /api/reports should return saved reports."""
         report_id = self._create_report(client)
 
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.status_code == 200
         data = response.json()
         assert len(data) == 1
@@ -407,7 +409,7 @@ class TestReportsEndpoints:
         id1 = self._create_report(client)
         id2 = self._create_report(client)
 
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         data = response.json()
         assert len(data) == 2
         # Second created should be first in list (newest first)
@@ -418,7 +420,7 @@ class TestReportsEndpoints:
         """GET /api/reports/{id} should return the full report."""
         report_id = self._create_report(client)
 
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
         data = response.json()
         assert data["reportId"] == report_id
@@ -428,7 +430,7 @@ class TestReportsEndpoints:
 
     def test_get_report_not_found(self, client):
         """GET /api/reports/{id} with invalid ID should return 404."""
-        response = client.get("/api/reports/nonexistent-id")
+        response = client.get("/api/reports/nonexistent-id", headers=ADMIN)
         assert response.status_code == 404
 
     def test_delete_report(self, client):
@@ -436,24 +438,24 @@ class TestReportsEndpoints:
         report_id = self._create_report(client)
 
         # Verify it exists
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
 
         # Delete it
-        response = client.delete(f"/api/reports/{report_id}")
+        response = client.delete(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
 
         # Verify it's gone
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 404
 
         # Verify the list is empty
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.json() == []
 
     def test_delete_report_not_found(self, client):
         """DELETE /api/reports/{id} with invalid ID should return 404."""
-        response = client.delete("/api/reports/nonexistent-id")
+        response = client.delete("/api/reports/nonexistent-id", headers=ADMIN)
         assert response.status_code == 404
 
 
@@ -483,7 +485,7 @@ class TestDatabasePersistence:
         report_id = created["reportId"]
 
         # Retrieve and compare
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
         fetched = response.json()
 
@@ -532,7 +534,7 @@ class TestDatabasePersistence:
             assert k in created_style, f"Missing sketch style metric: {k}"
 
         # Retrieve and compare — must survive DB round-trip
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
         fetched = response.json()
         fetched_style = fetched["metrics"]["styleMetrics"]
@@ -630,7 +632,7 @@ class TestResponseCamelCase:
             data={"declaredOrigin": "human", "medium": "oil"},
         )
 
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.status_code == 200
         data = response.json()
         assert len(data) >= 1
