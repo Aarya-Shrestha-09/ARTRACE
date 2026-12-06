@@ -9,6 +9,8 @@ POST   /api/reports/{id}/restore   — Restore a trashed report (owner or admin)
 Deleted reports stay restorable for `delete_retention_days`, then are purged.
 
 Send the owner token as `X-Owner-Token` and the admin key as `X-Admin-Key`.
+Pieces saved to a vault need the owner's `Authorization: Bearer <session token>`
+instead, and the admin key does not open them.
 """
 
 import logging
@@ -20,7 +22,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
-from app.models import Report
+from app.auth import optional_user
+from app.models import Report, User
 from app.schemas import (
     ReportListItem,
     ReportResponse,
@@ -39,7 +42,12 @@ def _trash_path(report: Report) -> str:
 
 
 def _get_owned(
-    db: Session, report_id: str, owner_token: str | None, admin_key: str | None, deleted: bool
+    db: Session,
+    report_id: str,
+    owner_token: str | None,
+    admin_key: str | None,
+    deleted: bool,
+    user: User | None = None,
 ) -> Report:
     query = db.query(Report).filter(Report.id == report_id)
     query = query.filter(Report.deleted_at.is_not(None) if deleted else Report.deleted_at.is_(None))
@@ -49,7 +57,7 @@ def _get_owned(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Report '{report_id}' not found.",
         )
-    require_owner(report, owner_token, admin_key)
+    require_owner(report, owner_token, admin_key, user.id if user else None)
     return report
 
 
@@ -75,7 +83,7 @@ def list_reports(
     require_admin(x_admin_key)
     reports = (
         db.query(Report)
-        .filter(Report.deleted_at.is_(None))
+        .filter(Report.deleted_at.is_(None), Report.user_id.is_(None))  # vaults stay private
         .order_by(Report.created_at.desc())
         .all()
     )
@@ -88,9 +96,10 @@ def get_report(
     db: Session = Depends(get_db),
     x_owner_token: str | None = Header(None),
     x_admin_key: str | None = Header(None),
+    user: User | None = Depends(optional_user),
 ):
     """Return a full report by ID."""
-    report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=False)
+    report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=False, user=user)
     return report_to_response(report)
 
 
@@ -100,9 +109,10 @@ def delete_report(
     db: Session = Depends(get_db),
     x_owner_token: str | None = Header(None),
     x_admin_key: str | None = Header(None),
+    user: User | None = Depends(optional_user),
 ):
     """Move a report and its image to the trash. Restorable until the retention window ends."""
-    report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=False)
+    report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=False, user=user)
 
     report.deleted_at = datetime.now(UTC)
     db.commit()
@@ -130,9 +140,10 @@ def restore_report(
     db: Session = Depends(get_db),
     x_owner_token: str | None = Header(None),
     x_admin_key: str | None = Header(None),
+    user: User | None = Depends(optional_user),
 ):
     """Restore a report from the trash."""
-    report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=True)
+    report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=True, user=user)
 
     trash_path = _trash_path(report)
     if os.path.exists(trash_path):

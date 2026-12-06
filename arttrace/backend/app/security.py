@@ -39,8 +39,17 @@ def require_admin(admin_key: str | None) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin key required.")
 
 
-def require_owner(report: Report, owner_token: str | None, admin_key: str | None) -> None:
-    """Allow the report's owner or an admin. Same 404 as a missing report, so IDs can't be probed."""
+def require_owner(
+    report: Report, owner_token: str | None, admin_key: str | None, user_id: str | None = None
+) -> None:
+    """Allow the report's owner or an admin. Same 404 as a missing report, so IDs can't be probed.
+
+    A piece saved to a vault belongs to that account alone: not even the admin key opens it.
+    """
+    if report.user_id is not None:
+        if user_id is not None and secrets.compare_digest(user_id, report.user_id):
+            return
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Report '{report.id}' not found.")
     if is_admin(admin_key):
         return
     if (
@@ -67,7 +76,7 @@ def check_rate_limit(client_key: str) -> None:
         if len(q) >= settings.rate_limit_per_minute:
             raise HTTPException(
                 status.HTTP_429_TOO_MANY_REQUESTS,
-                "Too many uploads. Please wait a minute and try again.",
+                "Too many requests. Please wait a minute and try again.",
                 headers={"Retry-After": "60"},
             )
         q.append(now)
