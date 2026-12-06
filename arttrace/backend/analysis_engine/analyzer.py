@@ -200,6 +200,19 @@ def _standardized_distance(sample_value: float, pop_mean: float, pop_std: float)
     return float((sample_value - pop_mean) / pop_std)
 
 
+def _metric_human_signal(name: str, norm_val: float) -> float:
+    """How much closer one normalised metric is to the human profile than the AI one.
+
+    0 = sits on the AI reference, 1 = sits on the human reference, 0.5 = equally close.
+    Distances are in each reference's standard deviations.
+    """
+    h_mean, h_std = _HUMAN_POPULATION[name]
+    a_mean, a_std = _AI_POPULATION[name]
+    human_distance = abs(_standardized_distance(norm_val, h_mean, h_std))
+    ai_distance = abs(_standardized_distance(norm_val, a_mean, a_std))
+    return ai_distance / (human_distance + ai_distance + 1e-9)
+
+
 def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str) -> dict:
     """
     Compute provenance scores from structural metrics using Min-Max
@@ -234,32 +247,8 @@ def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str
         normalised[name] = _min_max_normalize(raw, bounds[0], bounds[1])
 
     # --- Step 2: Standardized distance per metric -----------------------------------
-    t_human_scores: list[float] = []
-    t_ai_scores: list[float] = []
-    weight_list: list[float] = []
-
-    for name in _METRIC_BOUNDS:
-        norm_val = normalised[name]
-        h_mean, h_std = _HUMAN_POPULATION[name]
-        a_mean, a_std = _AI_POPULATION[name]
-        w = _METRIC_WEIGHTS.get(name, 0.0)
-
-        # How far is the normalised value from each reference profile?
-        d_human = _standardized_distance(norm_val, h_mean, h_std)
-        d_ai = _standardized_distance(norm_val, a_mean, a_std)
-
-        # A positive d_human means the sample is *above* the human mean;
-        # we want closeness, so use negative absolute distance.
-        # Score = how much closer to human than to AI.
-        human_distance = abs(d_human)
-        ai_distance = abs(d_ai)
-
-        # If closer to human (smaller |t|), this contributes positively
-        metric_human_signal = ai_distance / (human_distance + ai_distance + 1e-9)
-
-        t_human_scores.append(metric_human_signal)
-        t_ai_scores.append(1.0 - metric_human_signal)
-        weight_list.append(w)
+    t_human_scores: list[float] = [_metric_human_signal(name, normalised[name]) for name in _METRIC_BOUNDS]
+    weight_list: list[float] = [_METRIC_WEIGHTS.get(name, 0.0) for name in _METRIC_BOUNDS]
 
     # --- Step 3: Weighted composite score  S = Σ wᵢ Mᵢ -------------------------
     total_weight = sum(weight_list)
@@ -275,7 +264,8 @@ def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str
     # Uncertainty: higher when scores are close to 50/50
     uncertainty = round((1.0 - abs(human_raw - 0.5) * 2) * 100, 1)
 
-    # Confidence: inverse of uncertainty, boosted by signal agreement
+    # Confidence: 70% distance from 50/50, 30% spread of the per-metric signals.
+    # Note: a larger spread means the metrics disagree more, yet it raises this score.
     signal_spread = float(np.std(t_human_scores))
     confidence_raw = (1.0 - uncertainty / 100.0) * 0.7 + min(signal_spread / 0.3, 1.0) * 0.3
     confidence = round(max(10.0, min(90.0, confidence_raw * 100)), 1)
@@ -463,6 +453,218 @@ def _generate_explanation(
     }
 
 
+# ---------------------------------------------------------------------------
+# Score breakdown and 1.0-10.0 grade
+# ---------------------------------------------------------------------------
+
+# Plain-language name and description of each scored metric.
+_METRIC_INFO: dict[str, tuple[str, str]] = {
+    "fractalDimension": (
+        "Fractal dimension",
+        "How much edge detail keeps repeating as you zoom in and out.",
+    ),
+    "shannonEntropy": (
+        "Tonal variety",
+        "How many different brightness levels the image uses, and how evenly.",
+    ),
+    "lacunarity": (
+        "Lacunarity (gappiness)",
+        "How clumped or gappy the light and dark areas are.",
+    ),
+    "edgeDensity": (
+        "Edge density",
+        "What share of the image is made of edges and outlines.",
+    ),
+    "localEntropyVariance": (
+        "Detail variation between regions",
+        "How much the amount of detail changes from one part of the image to another.",
+    ),
+    "fourierSpectralSlope": (
+        "Frequency balance",
+        "How quickly fine detail fades compared with large shapes. Natural scenes sit near -2.",
+    ),
+    "waveletEnergy": (
+        "Fine texture energy",
+        "How much of the image's energy is in fine texture rather than smooth areas.",
+    ),
+    "patchComplexityVariance": (
+        "Patch complexity variation",
+        "How different small squares of the image are from each other in complexity.",
+    ),
+    "localGlobalMismatch": (
+        "Local versus whole-image mismatch",
+        "How much small regions differ in complexity from the image as a whole.",
+    ),
+    "scalePersistence": (
+        "Structure across blur levels",
+        "How well the edges survive when the image is progressively blurred.",
+    ),
+    "structuralStability": (
+        "Noise sensitivity",
+        "How much the image's information content wobbles when tiny noise is added.",
+    ),
+}
+
+# Grade bands, keyed on human consistency so they line up with the verdict
+# thresholds (60% human or 60% AI). (min human consistency, id, label, meaning)
+GRADE_BANDS: list[tuple[float, str, str, str]] = [
+    (80.0, "strongly_human_like", "Strongly human-like",
+     "Almost every measurement fits the human reference better than the AI one."),
+    (60.0, "leans_human_like", "Leans human-like",
+     "More measurements fit the human reference, but several point the other way."),
+    (40.0 + 1e-9, "inconclusive", "Inconclusive",
+     "The measurements are split. The image does not clearly fit either reference."),
+    (20.0 + 1e-9, "leans_ai_like", "Leans AI-like",
+     "More measurements fit the AI reference, but several point the other way."),
+    (0.0, "strongly_ai_like", "Strongly AI-like",
+     "Almost every measurement fits the AI reference better than the human one."),
+]
+
+GRADE_SCALE_TEXT = (
+    "1.0 to 10.0. 10.0 means the image's structure fits the human-made reference on "
+    "every measurement, 1.0 means it fits the AI-generated reference on every "
+    "measurement, and 5.5 is an even split. It is a rescaling of human consistency "
+    "(grade = 1 + 9 x human consistency / 100), not a quality rating and not a "
+    "probability. EXPERIMENTAL: the references are hand-set placeholders and the "
+    "grade's accuracy has not been measured."
+)
+
+_NEUTRAL_BAND = 0.05  # a metric within 0.05 of an even split counts as leaning neither way
+
+
+def grade_from_human_consistency(human_consistency: float) -> float:
+    """Map human consistency (0-100) to the 1.0-10.0 grade."""
+    return round(1.0 + 9.0 * human_consistency / 100.0, 1)
+
+
+def grade_band(human_consistency: float) -> tuple[str, str, str]:
+    """Return (id, label, meaning) of the grade band for a human consistency."""
+    for threshold, band_id, label, meaning in GRADE_BANDS:
+        if human_consistency >= threshold:
+            return band_id, label, meaning
+    return GRADE_BANDS[-1][1:]
+
+
+def _fmt(v: float) -> str:
+    """Plain decimal for readers: no scientific notation, no trailing zeros."""
+    text = f"{v:.3f}" if abs(v) < 10 else f"{v:.1f}"
+    text = text.rstrip("0").rstrip(".")
+    return "0" if text in ("", "-0") else text
+
+
+def _build_breakdown(metrics: dict[str, float], scores: dict) -> dict:
+    """Explain the grade: each metric's contribution, direction and reason in plain words.
+
+    Contributions are exact: 5.5 + sum(gradeImpact) equals the unrounded grade.
+    """
+    total_weight = sum(_METRIC_WEIGHTS.values()) or 1.0
+    items = []
+    for name, (vmin, vmax) in _METRIC_BOUNDS.items():
+        raw = float(metrics.get(name, 0.0))
+        norm = _min_max_normalize(raw, vmin, vmax)
+        signal = _metric_human_signal(name, norm)
+        weight = _METRIC_WEIGHTS.get(name, 0.0) / total_weight
+        impact = 9.0 * weight * (signal - 0.5)
+        human_ref = vmin + _HUMAN_POPULATION[name][0] * (vmax - vmin)
+        ai_ref = vmin + _AI_POPULATION[name][0] * (vmax - vmin)
+        label, what = _METRIC_INFO[name]
+
+        if signal >= 0.5 + _NEUTRAL_BAND:
+            leans = "human"
+            reason = (f"This image's value ({_fmt(raw)}) fits the typical human-made value "
+                      f"({_fmt(human_ref)}) better than the typical AI value ({_fmt(ai_ref)}), "
+                      f"so it raised the grade by {impact:.2f}.")
+        elif signal <= 0.5 - _NEUTRAL_BAND:
+            leans = "ai"
+            reason = (f"This image's value ({_fmt(raw)}) fits the typical AI value "
+                      f"({_fmt(ai_ref)}) better than the typical human-made value "
+                      f"({_fmt(human_ref)}), so it lowered the grade by {abs(impact):.2f}.")
+        else:
+            leans = "neither"
+            reason = (f"This image's value ({_fmt(raw)}) sits about as close to the human-made "
+                      f"value ({_fmt(human_ref)}) as to the AI value ({_fmt(ai_ref)}), "
+                      f"so it barely moved the grade ({impact:+.2f}).")
+        if raw < vmin or raw > vmax:
+            reason += (f" The value is outside the expected range ({_fmt(vmin)} to "
+                       f"{_fmt(vmax)}), so it was treated as the nearest end of that range.")
+
+        items.append({
+            "key": name,
+            "label": label,
+            "whatItMeasures": what,
+            "value": round(raw, 4),
+            "humanReference": round(human_ref, 4),
+            "aiReference": round(ai_ref, 4),
+            "weightPercent": round(weight * 100, 1),
+            "humanSignal": round(signal * 100, 1),
+            "leansToward": leans,
+            "gradeImpact": round(impact, 3),
+            "reason": reason,
+        })
+    items.sort(key=lambda i: abs(i["gradeImpact"]), reverse=True)
+
+    hc = scores["humanConsistency"]
+    ai = scores["aiConsistency"]
+    conf = scores["confidence"]
+    grade = grade_from_human_consistency(hc)
+    band_id, band_label, band_meaning = grade_band(hc)
+
+    n_human = sum(i["leansToward"] == "human" for i in items)
+    n_ai = sum(i["leansToward"] == "ai" for i in items)
+    n_neither = len(items) - n_human - n_ai
+    up = [i["label"].lower() for i in items if i["gradeImpact"] > 0][:2]
+    down = [i["label"].lower() for i in items if i["gradeImpact"] < 0][:2]
+
+    summary = (f"Grade {grade:.1f} out of 10 ({band_label}). {band_meaning} "
+               f"{n_human} of {len(items)} measurements leaned human-made, {n_ai} leaned AI"
+               + (f" and {n_neither} leaned neither way. " if n_neither else ". "))
+    if up:
+        summary += f"The biggest pushes toward human-made came from {' and '.join(up)}. "
+    if down:
+        summary += f"The biggest pushes toward AI came from {' and '.join(down)}. "
+    summary += ("The reference values are hand-set placeholders, not measured from real "
+                "artwork, so treat this grade as an experiment, not evidence.")
+
+    assessment = scores["overallAssessment"]
+    if assessment == "structurally_consistent_with_human":
+        verdict = (f"The verdict is 'consistent with human-made' because human consistency "
+                   f"({hc:.1f}%) is at least 60% and signal strength ({conf:.0f}) is at least 30.")
+    elif assessment == "structurally_consistent_with_ai":
+        verdict = (f"The verdict is 'consistent with AI' because AI consistency ({ai:.1f}%) "
+                   f"is at least 60% and signal strength ({conf:.0f}) is at least 30.")
+    elif max(hc, ai) >= 60:
+        side = "human-made" if hc >= 60 else "AI"
+        verdict = (f"The grade leans {side}, but signal strength ({conf:.0f}) is under 30, "
+                   f"so the verdict stays 'mixed or uncertain'.")
+    else:
+        verdict = (f"The verdict is 'mixed or uncertain' because neither human consistency "
+                   f"({hc:.1f}%) nor AI consistency ({ai:.1f}%) reached 60%.")
+
+    signal_text = (
+        f"Signal strength is {conf:.0f} out of 100 (clamped to 10-90). 70% of it comes from "
+        f"how far the score is from an even 50/50 split, and 30% from how much the "
+        f"{len(items)} measurements differ from each other. It is not a probability that "
+        f"the verdict is right: no accuracy has been measured."
+    )
+
+    return {
+        "grade": grade,
+        "gradeBand": band_id,
+        "gradeLabel": band_label,
+        "gradeMeaning": band_meaning,
+        "gradeScale": GRADE_SCALE_TEXT,
+        "experimental": True,
+        "summary": summary,
+        "verdictReasoning": verdict,
+        "signalStrengthReasoning": signal_text,
+        "metrics": items,
+        "notScored": (
+            "PCA residual, Minkowski and medium-specific style measurements are shown in "
+            "the report for reference but do not affect the grade or the verdict."
+        ),
+    }
+
+
 class AnalysisError(Exception):
     """Raised when the engine cannot analyse an image. Never turned into a fake report."""
 
@@ -571,6 +773,7 @@ def analyze_artwork(
             "rawCurveData": raw_curve_data,
             "fitError": None,  # Populated by individual modules when applicable
             "scalingRange": None,  # Populated by individual modules when applicable
+            "breakdown": _build_breakdown(metrics, scores),
         }
 
     except Exception as e:

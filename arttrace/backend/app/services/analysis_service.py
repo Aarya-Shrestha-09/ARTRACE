@@ -74,6 +74,7 @@ def run_analysis_and_save(
         key_findings=json.dumps(explanation["keyFindings"]),
         limitations=json.dumps(explanation["limitations"]),
         human_review_recommendation=explanation["humanReviewRecommendation"],
+        score_breakdown=json.dumps(result["breakdown"]),
         created_at=datetime.now(UTC),
         owner_token_hash=owner_token_hash,
     )

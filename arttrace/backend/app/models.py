@@ -44,6 +44,7 @@ class Report(Base):
     key_findings: Mapped[str] = mapped_column(Text, nullable=False, default="[]")  # JSON-encoded list
     limitations: Mapped[str] = mapped_column(Text, nullable=False, default="[]")  # JSON-encoded list
     human_review_recommendation: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    score_breakdown: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON; None on older reports
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime,

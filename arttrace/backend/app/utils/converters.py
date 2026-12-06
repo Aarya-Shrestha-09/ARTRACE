@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from analysis_engine.analyzer import grade_from_human_consistency
 from app.models import Report
 from app.schemas import (
     ExplanationSchema,
@@ -35,6 +36,7 @@ def report_to_response(report: Report) -> ReportResponse:
             uncertainty=report.uncertainty,
             confidence=report.confidence,
             overallAssessment=report.overall_assessment,
+            grade=grade_from_human_consistency(report.human_consistency),
         ),
         metrics=MetricsSchema(
             fractalDimension=metrics_obj.fractal_dimension if metrics_obj else 0.0,
@@ -67,6 +69,7 @@ def report_to_response(report: Report) -> ReportResponse:
             limitations=json.loads(report.limitations) if report.limitations else [],
             humanReviewRecommendation=report.human_review_recommendation,
         ),
+        breakdown=json.loads(report.score_breakdown) if report.score_breakdown else None,
         createdAt=report.created_at.isoformat() if report.created_at else "",
     )
 
@@ -80,5 +83,6 @@ def report_to_list_item(report: Report) -> ReportListItem:
         declaredOrigin=report.declared_origin,
         overallAssessment=report.overall_assessment,
         confidence=report.confidence,
+        grade=grade_from_human_consistency(report.human_consistency),
         createdAt=report.created_at.isoformat() if report.created_at else "",
     )

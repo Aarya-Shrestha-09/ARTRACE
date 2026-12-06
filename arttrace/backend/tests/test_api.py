@@ -331,8 +331,8 @@ class TestAnalyzeEndpoint:
             files={"image": ("artwork.png", io.BytesIO(b"not really a png"), "image/png")},
             data={"declaredOrigin": "human", "medium": "oil"},
         )
-        assert response.status_code == 422
-        assert client.get("/api/reports").json() == []
+        assert response.status_code == 400  # rejected at upload validation, before analysis
+        assert client.get("/api/reports", headers=ADMIN).json() == []
         assert os.listdir(test_upload_dir) == []
 
     def test_reject_invalid_declared_origin(self, client, test_image_file):

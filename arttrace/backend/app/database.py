@@ -39,7 +39,11 @@ def create_tables() -> None:
     # so existing databases keep working (and keep their data).
     existing = {c["name"] for c in inspect(engine).get_columns("reports")}
     with engine.begin() as conn:
-        for name, ddl in (("owner_token_hash", "VARCHAR"), ("deleted_at", "DATETIME")):
+        for name, ddl in (
+            ("owner_token_hash", "VARCHAR"),
+            ("deleted_at", "DATETIME"),
+            ("score_breakdown", "TEXT"),
+        ):
             if name not in existing:
                 conn.execute(text(f"ALTER TABLE reports ADD COLUMN {name} {ddl}"))
 

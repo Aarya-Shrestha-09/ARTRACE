@@ -209,6 +209,31 @@ The test suite covers:
 
 ---
 
+## Grade and Score Breakdown
+
+Every report has `scores.grade` (1.0 to 10.0) and a `breakdown` object that explains it.
+
+**What the grade means.** 10.0 means the image's structure fits the human-made reference on every scored metric, 1.0 means it fits the AI-generated reference on every metric, and 5.5 is an even split. It is a straight rescaling of human consistency: `grade = 1 + 9 x humanConsistency / 100`. It is not a quality rating and not a probability.
+
+| Grade | Band | Meaning |
+|---|---|---|
+| 8.2 to 10.0 | Strongly human-like | Almost every metric fits the human reference better |
+| 6.4 to 8.1 | Leans human-like | More metrics fit the human reference, several point the other way |
+| 4.6 to 6.4 | Inconclusive | Metrics are split; no clear fit either way |
+| 2.8 to 4.6 | Leans AI-like | More metrics fit the AI reference, several point the other way |
+| 1.0 to 2.8 | Strongly AI-like | Almost every metric fits the AI reference better |
+
+Bands are set on human consistency (80 / 60 / 40 / 20 %) so they line up with the verdict thresholds; at the shared edges the grade rounds the same, so read `breakdown.gradeBand` rather than re-deriving it. A firm verdict also needs signal strength of at least 30, so a "leans" band can still come with a "mixed or uncertain" verdict; `verdictReasoning` says when that happens.
+
+**What the breakdown contains.**
+
+- `summary`: a plain-language paragraph: the grade, how many metrics leaned each way and which pushed hardest.
+- `verdictReasoning` and `signalStrengthReasoning`: why the verdict and the signal strength came out as they did.
+- `metrics`: one entry per scored metric, sorted by impact: what it measures, this image's value, the human and AI reference values, its weight, which way it leaned, `gradeImpact` (grade points added or removed from 5.5) and a one-sentence `reason`. `5.5 + sum(gradeImpact)` equals the grade before rounding.
+- `notScored`: PCA residual, Minkowski and style metrics are reported but do not affect the grade.
+
+Reports saved before this feature have `breakdown: null`; their `grade` is still computed.
+
 ## Scoring Disclaimer
 
 > [!CAUTION]
