@@ -43,6 +43,7 @@ def create_tables() -> None:
             ("owner_token_hash", "VARCHAR"),
             ("deleted_at", "DATETIME"),
             ("score_breakdown", "TEXT"),
+            ("user_id", "VARCHAR"),
         ):
             if name not in existing:
                 conn.execute(text(f"ALTER TABLE reports ADD COLUMN {name} {ddl}"))

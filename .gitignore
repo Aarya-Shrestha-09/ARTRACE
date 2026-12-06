@@ -57,6 +57,7 @@ arttrace.db
 arttrace/backend/uploads/*
 !arttrace/backend/uploads/.gitkeep
 arttrace/backend/uploads_trash/
+arttrace/backend/vault/
 .pytest_cache/
 .ruff_cache/
 venv/

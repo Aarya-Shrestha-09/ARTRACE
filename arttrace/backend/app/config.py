@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     trash_dir: str = "uploads_trash"
     delete_retention_days: int = 30
 
+    # Private vault: saved images live here, outside the public static folder
+    vault_dir: str = "vault"
+    session_days: int = 30
+
     # API server host and port (used when running via __main__ or scripts)
     api_host: str = "0.0.0.0"
     api_port: int = 8000

@@ -54,6 +54,10 @@ class Report(Base):
 
     # Access control and soft delete
     owner_token_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Set when the piece is saved to a user's private vault; only that user can access it then
+    user_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("users.id"), nullable=True, index=True
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     # Relationship to metrics (one-to-one)
@@ -68,6 +72,31 @@ class Report(Base):
         return (
             f"<Report id={self.id!r} medium={self.medium!r} assessment={self.overall_assessment!r}>"
         )
+
+
+class User(Base):
+    """An account that owns a private vault of saved pieces."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=_generate_uuid)
+    email: Mapped[str] = mapped_column(String, nullable=False, unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, default=lambda: datetime.now(UTC)
+    )
+
+
+class AuthSession(Base):
+    """A signed-in session. Only the SHA-256 hash of the session token is stored."""
+
+    __tablename__ = "sessions"
+
+    token_hash: Mapped[str] = mapped_column(String, primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
 
 class Metric(Base):
