@@ -100,10 +100,12 @@ def test_rejects_too_many_pixels(client, monkeypatch, test_upload_dir):
 
 
 def test_failed_analysis_saves_nothing(client, monkeypatch, test_upload_dir):
-    from analysis_engine import analyzer
+    from analysis_engine.analyzer import AnalysisError
 
-    monkeypatch.setattr("app.services.analysis_service.analyze_artwork",
-                        lambda **_: analyzer._mock_analysis_result())
+    def fail(**_):
+        raise AnalysisError("boom")
+
+    monkeypatch.setattr("app.services.analysis_service.analyze_artwork", fail)
     assert _upload(client).status_code == 422
     assert os.listdir(test_upload_dir) == []
     assert client.get("/api/reports", headers=ADMIN).json() == []

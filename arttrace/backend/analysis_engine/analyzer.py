@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 # Target size for analysis (width, height)
 ANALYSIS_SIZE = (512, 512)
 
+# Shown on every verdict until a measured accuracy exists.
+EXPERIMENTAL_PREFIX = "[EXPERIMENTAL, NOT VALIDATED] "
+
 
 # ---------------------------------------------------------------------------
 # Image preprocessing
@@ -101,7 +104,7 @@ def _preprocess_image(image_path: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 # ---------------------------------------------------------------------------
-# Statistical scoring model — Min-Max normalisation + two-sample t-test
+# Scoring model — Min-Max normalisation + distance to reference profiles
 # ---------------------------------------------------------------------------
 
 # Population-derived bounds for Min-Max normalisation.
@@ -125,7 +128,7 @@ _METRIC_BOUNDS: dict[str, tuple[float, float]] = {
     "structuralStability":    (0.0,  0.5),
 }
 
-# Baseline population statistics for the two-sample t-test.
+# Reference profiles for the standardized distance.
 # Each entry: (mean, std_dev) for the *normalised* metric value.
 # "human" and "ai" represent the reference populations.
 # ============================================================================
@@ -186,35 +189,25 @@ def _min_max_normalize(value: float, vmin: float, vmax: float) -> float:
     return max(0.0, min(1.0, (value - vmin) / (vmax - vmin)))
 
 
-def _two_sample_t(
-    sample_value: float,
-    pop_mean: float,
-    pop_std: float,
-    n: int = 30,
-) -> float:
-    """Compute a two-sample t-statistic comparing a single observation to a population.
+def _standardized_distance(sample_value: float, pop_mean: float, pop_std: float) -> float:
+    """Signed distance of one value from a reference mean, in reference standard deviations.
 
-    Uses the formula  t = (x̄₁ − x̄₂) / (sₚ √(2/n))  where sₚ is the
-    pooled standard deviation.  For a single observation vs. a population
-    estimate we treat the observation as a degenerate sample (std≈0) so:
-
-        sₚ = pop_std   (conservative estimate)
-        t  = (sample_value − pop_mean) / (pop_std × √(2/n))
-
-    Returns the raw t-value (positive = sample > population mean).
+    This is a z-score against hand-set placeholder references, not a hypothesis
+    test: one image is not a sample, so no p-value or significance is implied.
     """
     if pop_std <= 0:
         return 0.0
-    denominator = pop_std * np.sqrt(2.0 / n)
-    if denominator == 0:
-        return 0.0
-    return float((sample_value - pop_mean) / denominator)
+    return float((sample_value - pop_mean) / pop_std)
 
 
 def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str) -> dict:
     """
     Compute provenance scores from structural metrics using Min-Max
-    normalisation and a two-sample t-test composite model.
+    normalisation and a distance-to-reference-profile composite.
+
+    EXPERIMENTAL: no accuracy has been measured. "confidence" is a signal
+    strength score (distance from 50/50 plus metric agreement, clamped to
+    10-90), NOT a calibrated probability of being correct.
 
     ============================================================================
     STATISTICAL SCORING MODEL
@@ -224,10 +217,9 @@ def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str
     1. **Min-Max Normalisation**  — each raw metric is scaled to [0, 1]
        using population-derived bounds:  X_norm = (X − X_min) / (X_max − X_min).
 
-    2. **Two-Sample T-Test**  — for each normalised metric, a t-statistic
-       is computed against both the "human" and "AI" reference populations.
-       The composite human score is a weighted sum of signed t-values
-       (positive t toward human, negative toward AI).
+    2. **Standardized distance**  — for each normalised metric, a z-score
+       distance to the "human" and "AI" reference profiles. Each metric votes
+       by how much closer it is to the human profile; votes are weighted.
 
     The population parameters are currently **placeholder estimates** derived
     from published literature.  They MUST be replaced with empirically
@@ -241,7 +233,7 @@ def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str
         raw = metrics.get(name, 0.0)
         normalised[name] = _min_max_normalize(raw, bounds[0], bounds[1])
 
-    # --- Step 2: Two-sample t-test per metric -----------------------------------
+    # --- Step 2: Standardized distance per metric -----------------------------------
     t_human_scores: list[float] = []
     t_ai_scores: list[float] = []
     weight_list: list[float] = []
@@ -252,15 +244,15 @@ def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str
         a_mean, a_std = _AI_POPULATION[name]
         w = _METRIC_WEIGHTS.get(name, 0.0)
 
-        # t-statistic: how far is the normalised value from each population?
-        t_vs_human = _two_sample_t(norm_val, h_mean, h_std)
-        t_vs_ai = _two_sample_t(norm_val, a_mean, a_std)
+        # How far is the normalised value from each reference profile?
+        d_human = _standardized_distance(norm_val, h_mean, h_std)
+        d_ai = _standardized_distance(norm_val, a_mean, a_std)
 
-        # A positive t_vs_human means the sample is *above* the human mean;
+        # A positive d_human means the sample is *above* the human mean;
         # we want closeness, so use negative absolute distance.
         # Score = how much closer to human than to AI.
-        human_distance = abs(t_vs_human)
-        ai_distance = abs(t_vs_ai)
+        human_distance = abs(d_human)
+        ai_distance = abs(d_ai)
 
         # If closer to human (smaller |t|), this contributes positively
         metric_human_signal = ai_distance / (human_distance + ai_distance + 1e-9)
@@ -334,7 +326,7 @@ def _generate_explanation(
         summary = (
             f"The structural analysis of this {medium.replace('_', ' ')} artwork suggests "
             f"patterns that are more consistent with human-created art. "
-            f"The confidence in this assessment is {confidence:.0f}%. "
+            f"The signal strength score is {confidence:.0f} out of 100 (not a probability). "
             f"This analysis is based on structural metrics only and should not be "
             f"interpreted as definitive proof of origin."
         )
@@ -342,7 +334,7 @@ def _generate_explanation(
         summary = (
             f"The structural analysis of this {medium.replace('_', ' ')} artwork suggests "
             f"patterns that are more consistent with AI-generated imagery. "
-            f"The confidence in this assessment is {confidence:.0f}%. "
+            f"The signal strength score is {confidence:.0f} out of 100 (not a probability). "
             f"This analysis is based on structural metrics only and should not be "
             f"interpreted as definitive proof of origin."
         )
@@ -350,9 +342,11 @@ def _generate_explanation(
         summary = (
             f"The structural analysis of this {medium.replace('_', ' ')} artwork shows "
             f"mixed signals that do not clearly align with either human-created or "
-            f"AI-generated patterns. The confidence is limited at {confidence:.0f}%. "
+            f"AI-generated patterns. The signal strength score is low ({confidence:.0f} out of 100). "
             f"Human review is strongly recommended."
         )
+
+    summary = EXPERIMENTAL_PREFIX + summary
 
     # --- Key findings ---
     findings = []
@@ -431,9 +425,10 @@ def _generate_explanation(
     limitations = [
         "This analysis uses structural image metrics only and cannot detect "
         "semantic or contextual indicators of origin.",
-        "The scoring model uses placeholder population statistics for Min-Max "
-        "normalisation and t-test comparisons. These MUST be replaced with "
-        "empirically measured values before production use.",
+        "EXPERIMENTAL: the scoring model uses hand-set placeholder reference "
+        "values and its accuracy has not been measured. Do not rely on the "
+        "verdict, and do not use it to accuse anyone of using AI.",
+        "The signal strength score is not a probability that the verdict is correct.",
         "Artistic techniques, post-processing, compression artifacts, and image "
         "editing can significantly affect metric values.",
         "This system cannot distinguish between AI-assisted and fully AI-generated "
@@ -445,7 +440,7 @@ def _generate_explanation(
     # --- Human review recommendation ---
     if confidence < 40:
         recommendation = (
-            "The confidence level is low. Human expert review is strongly "
+            "The signal strength is low. Human expert review is strongly "
             "recommended before drawing any conclusions about this artwork's origin."
         )
     elif assessment == "mixed_or_uncertain":
@@ -468,65 +463,8 @@ def _generate_explanation(
     }
 
 
-# ---------------------------------------------------------------------------
-# Mock / fallback result
-# ---------------------------------------------------------------------------
-
-
-def _mock_analysis_result() -> dict:
-    """
-    Return a clearly-marked mock analysis result for use when the real
-    analysis engine fails.
-
-    This is NOT random — it returns fixed middle-ground values that clearly
-    indicate the result is a fallback.
-    """
-    return {
-        "isMock": True,
-        "metrics": {
-            "fractalDimension": 0.0,
-            "shannonEntropy": 0.0,
-            "lacunarity": 0.0,
-            "edgeDensity": 0.0,
-            "localEntropyVariance": 0.0,
-            "fourierSpectralSlope": 0.0,
-            "waveletEnergy": 0.0,
-            "patchComplexityVariance": 0.0,
-            "localGlobalMismatch": 0.0,
-            "scalePersistence": 0.0,
-            "structuralStability": 0.0,
-        },
-        "scores": {
-            "humanConsistency": 50.0,
-            "aiConsistency": 50.0,
-            "uncertainty": 100.0,
-            "confidence": 10.0,
-            "overallAssessment": "mixed_or_uncertain",
-        },
-        "explanation": {
-            "summary": (
-                "[FALLBACK] The analysis engine encountered an error processing this "
-                "image. The results shown are placeholder values and do not reflect "
-                "any actual analysis. Please retry or contact support."
-            ),
-            "keyFindings": [
-                "Analysis could not be completed due to a processing error.",
-                "All metric values are set to zero as placeholders.",
-            ],
-            "limitations": [
-                "This is a fallback result and does not represent a real analysis.",
-                "The image may be corrupted, in an unsupported format, or too small.",
-            ],
-            "humanReviewRecommendation": (
-                "This result is a fallback due to an analysis error. Please try "
-                "re-uploading the image or contact support for assistance."
-            ),
-        },
-        "styleMetrics": None,
-        "rawCurveData": None,
-        "fitError": None,
-        "scalingRange": None,
-    }
+class AnalysisError(Exception):
+    """Raised when the engine cannot analyse an image. Never turned into a fake report."""
 
 
 # ---------------------------------------------------------------------------
@@ -550,7 +488,7 @@ def analyze_artwork(
     3. Applies a placeholder heuristic scoring model.
     4. Generates a cautious natural-language explanation.
 
-    If any step fails, returns a clearly-marked mock/fallback result.
+    If any step fails, raises AnalysisError (no placeholder result is produced).
 
     Args:
         image_path: Path to the uploaded image file.
@@ -636,5 +574,5 @@ def analyze_artwork(
         }
 
     except Exception as e:
-        logger.warning("Analysis engine failed for '%s': %s — falling back to mock result", image_path, e, exc_info=True)
-        return _mock_analysis_result()
+        logger.warning("Analysis engine failed for '%s': %s", image_path, e, exc_info=True)
+        raise AnalysisError(str(e)) from e

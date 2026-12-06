@@ -58,7 +58,11 @@ class ScoresSchema(BaseModel):
     human_consistency: float = Field(..., alias="humanConsistency")
     ai_consistency: float = Field(..., alias="aiConsistency")
     uncertainty: float = Field(..., alias="uncertainty")
-    confidence: float = Field(..., alias="confidence")
+    confidence: float = Field(
+        ...,
+        alias="confidence",
+        description="Signal strength score 10-90. Not a calibrated probability; accuracy is unmeasured.",
+    )
     overall_assessment: str = Field(..., alias="overallAssessment")
 
 

@@ -6,6 +6,7 @@ Run with: pytest tests/ -v
 """
 
 import io
+import os
 
 from PIL import Image
 
@@ -57,6 +58,7 @@ class TestAnalyzeEndpoint:
         assert "aiConsistency" in scores
         assert "uncertainty" in scores
         assert "confidence" in scores
+        assert data["explanation"]["summary"].startswith("[EXPERIMENTAL, NOT VALIDATED]")
         assert scores["overallAssessment"] in [
             "structurally_consistent_with_human",
             "structurally_consistent_with_ai",
@@ -321,6 +323,17 @@ class TestAnalyzeEndpoint:
         )
         assert response.status_code == 400
         assert "empty" in response.json()["detail"].lower()
+
+    def test_unanalysable_image_saves_no_report(self, client, test_upload_dir):
+        """An image the engine cannot read must return 422, save no report and keep no file."""
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("artwork.png", io.BytesIO(b"not really a png"), "image/png")},
+            data={"declaredOrigin": "human", "medium": "oil"},
+        )
+        assert response.status_code == 422
+        assert client.get("/api/reports").json() == []
+        assert os.listdir(test_upload_dir) == []
 
     def test_reject_invalid_declared_origin(self, client, test_image_file):
         """POST /api/analyze with invalid declaredOrigin should return 422."""

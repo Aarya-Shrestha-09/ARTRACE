@@ -2,7 +2,8 @@
 ArtTrace analysis service.
 
 Business logic bridge between API routes and the analysis engine.
-Handles running the analyzer, creating ORM objects, and fallback generation.
+Handles running the analyzer and creating ORM objects. Engine failures raise
+AnalysisError and nothing is saved.
 """
 
 import json
@@ -15,10 +16,6 @@ from analysis_engine.analyzer import analyze_artwork
 from app.models import Metric, Report
 
 logger = logging.getLogger(__name__)
-
-
-class AnalysisFailedError(Exception):
-    """The engine could not analyze the image (it fell back to a mock result)."""
 
 
 def run_analysis_and_save(
@@ -54,9 +51,6 @@ def run_analysis_and_save(
         style=style,
         subject=subject,
     )
-
-    if result.get("isMock"):
-        raise AnalysisFailedError(image_path)
 
     scores = result["scores"]
     metrics_data = result["metrics"]

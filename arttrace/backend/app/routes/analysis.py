@@ -10,6 +10,7 @@ import os
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 from sqlalchemy.orm import Session
 
+from analysis_engine.analyzer import AnalysisError
 from app.config import settings
 from app.database import get_db
 from app.schemas import (
@@ -18,7 +19,7 @@ from app.schemas import (
     ReportResponse,
 )
 from app.security import analysis_slots, check_rate_limit, new_owner_token
-from app.services.analysis_service import AnalysisFailedError, run_analysis_and_save
+from app.services.analysis_service import run_analysis_and_save
 from app.utils.converters import report_to_response
 from app.utils.file_utils import delete_upload, save_upload, validate_image_file
 
@@ -81,11 +82,11 @@ def analyze_artwork(
                 subject=subject,
                 owner_token_hash=owner_token_hash,
             )
-        except AnalysisFailedError:
+        except AnalysisError:
             delete_upload(file_path)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="The image could not be analyzed.",
+                detail="The image could not be analysed. No report was saved.",
             ) from None
         except Exception:
             delete_upload(file_path)
