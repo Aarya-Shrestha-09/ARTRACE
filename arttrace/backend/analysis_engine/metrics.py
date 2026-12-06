@@ -52,18 +52,25 @@ except ImportError:
 # ---------------------------------------------------------------------------
 
 
+class MetricError(ValueError):
+    """A scored metric could not be computed. Raised instead of scoring a made-up 0.0."""
+
+
 def _safe_metric(func):
-    """Decorator that catches exceptions in metric functions and returns 0.0."""
+    """Decorator that turns a failed or non-finite metric into a MetricError.
+
+    It used to return 0.0, and that 0.0 was then scored as if it had been measured,
+    silently pushing the grade one way.
+    """
 
     def wrapper(*args, **kwargs):
         try:
             result = func(*args, **kwargs)
-            if result is None or not np.isfinite(result):
-                return 0.0
-            return float(result)
         except Exception as e:
-            logger.warning("Metric '%s' failed: %s", func.__name__, e)
-            return 0.0
+            raise MetricError(f"Metric '{func.__name__}' failed: {e}") from e
+        if result is None or not np.isfinite(result):
+            raise MetricError(f"Metric '{func.__name__}' gave a non-finite value: {result!r}")
+        return float(result)
 
     wrapper.__name__ = func.__name__
     wrapper.__doc__ = func.__doc__
@@ -360,7 +367,8 @@ def compute_fourier_spectral_slope(gray: np.ndarray) -> float:
     valid = radial_profile[1:max_r] > 0
     freqs = np.arange(1, max_r)
     if valid.sum() < 3:
-        return -2.0  # Default natural-image slope
+        # Not the "natural" -2.0 default: that would score a flat image as human-like
+        raise ValueError("power spectrum is empty; the image has no structure")
 
     log_freq = np.log10(freqs[valid])
     log_power = np.log10(radial_profile[1:max_r][valid])

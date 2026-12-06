@@ -3,6 +3,7 @@ ArtTrace reports routes.
 
 GET    /api/reports                — List all reports (admin key required).
 GET    /api/reports/{id}           — Get a report (owner token or admin key).
+GET    /api/reports/{id}/image     — Its image (owner token or admin key; never public).
 DELETE /api/reports/{id}           — Move a report to the trash (owner or admin).
 POST   /api/reports/{id}/restore   — Restore a trashed report (owner or admin).
 
@@ -18,6 +19,7 @@ import os
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -101,6 +103,21 @@ def get_report(
     """Return a full report by ID."""
     report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=False, user=user)
     return report_to_response(report)
+
+
+@router.get("/reports/{report_id}/image")
+def get_report_image(
+    report_id: str,
+    db: Session = Depends(get_db),
+    x_owner_token: str | None = Header(None),
+    x_admin_key: str | None = Header(None),
+    user: User | None = Depends(optional_user),
+):
+    """The report's image, only for whoever may open the report itself."""
+    report = _get_owned(db, report_id, x_owner_token, x_admin_key, deleted=False, user=user)
+    if not os.path.exists(report.image_path):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Report '{report_id}' not found.")
+    return FileResponse(report.image_path, headers={"Cache-Control": "private, no-store"})
 
 
 @router.delete("/reports/{report_id}", status_code=status.HTTP_200_OK)

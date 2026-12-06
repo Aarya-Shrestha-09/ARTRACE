@@ -1,15 +1,12 @@
 """The robustness check runs every transform and reports flips."""
 
-import numpy as np
-from PIL import Image
-
+from tests.conftest import art_image
 from scripts.robustness_check import TRANSFORMS, check_image, summarize
 
 
 def test_robustness_check_covers_every_transform(tmp_path):
-    rng = np.random.default_rng(1)
     path = tmp_path / "art.png"
-    Image.fromarray(rng.integers(0, 256, (200, 300, 3), dtype=np.uint8)).save(path)
+    art_image((300, 200)).save(path)
 
     rows = check_image(path, medium="unknown")
 

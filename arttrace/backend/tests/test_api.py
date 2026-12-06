@@ -10,6 +10,8 @@ import os
 
 from PIL import Image
 
+from tests.conftest import art_bytes, art_image
+
 ADMIN = {"X-Admin-Key": "test-admin-key"}
 
 
@@ -159,10 +161,7 @@ class TestAnalyzeEndpoint:
 
     def test_analyze_jpeg_image(self, client):
         """POST /api/analyze with a JPEG image should succeed."""
-        img = Image.new("RGB", (100, 100), color=(200, 100, 50))
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG")
-        buf.seek(0)
+        buf = art_bytes("JPEG")
 
         response = client.post(
             "/api/analyze",
@@ -173,10 +172,7 @@ class TestAnalyzeEndpoint:
 
     def test_analyze_webp_image(self, client):
         """POST /api/analyze with a WebP image should succeed."""
-        img = Image.new("RGB", (100, 100), color=(50, 200, 100))
-        buf = io.BytesIO()
-        img.save(buf, format="WEBP")
-        buf.seek(0)
+        buf = art_bytes("WEBP")
 
         response = client.post(
             "/api/analyze",
@@ -187,7 +183,8 @@ class TestAnalyzeEndpoint:
 
     def test_analyze_rgba_image(self, client):
         """POST /api/analyze with an RGBA image should handle alpha correctly."""
-        img = Image.new("RGBA", (100, 100), color=(200, 100, 50, 128))
+        img = art_image(mode="RGBA")
+        img.putalpha(128)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         buf.seek(0)
@@ -560,10 +557,7 @@ class TestResponseCamelCase:
 
     def test_analyze_response_uses_camel_case(self, client):
         """POST /api/analyze response should use camelCase keys."""
-        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        buf.seek(0)
+        buf = art_bytes(size=(80, 80))
 
         response = client.post(
             "/api/analyze",
@@ -634,10 +628,7 @@ class TestResponseCamelCase:
 
     def test_reports_list_uses_camel_case(self, client):
         """GET /api/reports response items should use camelCase keys."""
-        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        buf.seek(0)
+        buf = art_bytes(size=(80, 80))
 
         client.post(
             "/api/analyze",
@@ -662,22 +653,18 @@ class TestImageUrl:
     """Tests that imageUrl in responses is usable."""
 
     def test_image_url_format(self, client):
-        """imageUrl should be a valid URL path."""
-        img = Image.new("RGB", (50, 50), color=(100, 100, 100))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        buf.seek(0)
-
+        """imageUrl is a private API path (never a public static link) that serves the image."""
         response = client.post(
             "/api/analyze",
-            files={"image": ("test.png", buf, "image/png")},
+            files={"image": ("test.png", art_bytes(), "image/png")},
             data={"declaredOrigin": "human", "medium": "ink"},
         )
         data = response.json()
         image_url = data["imageUrl"]
 
-        # Should contain the static uploads path
-        assert "/static/uploads/" in image_url
-        # Should end with a valid extension
-        assert image_url.endswith(".png")
-
+        assert image_url == f"/api/reports/{data['reportId']}/image"
+        assert client.get(image_url).status_code == 404  # no token, no image
+        served = client.get(image_url, headers={"X-Owner-Token": data["ownerToken"]})
+        assert served.status_code == 200
+        assert served.headers["cache-control"] == "private, no-store"
+        assert Image.open(io.BytesIO(served.content)).size == (100, 100)

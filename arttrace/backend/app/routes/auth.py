@@ -25,7 +25,8 @@ from app.auth import (
 )
 from app.database import get_db
 from app.models import AuthSession, User
-from app.security import check_rate_limit, hash_token
+from app.config import settings
+from app.security import check_rate_limit, hash_token, record_hit, require_under_limit
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -54,13 +55,13 @@ class MeOut(BaseModel):
     email: str
 
 
-def _limit(request: Request, action: str) -> None:
-    check_rate_limit(f"{action}:{request.client.host if request.client else 'unknown'}")
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
 
 
 @router.post("/register", response_model=SessionOut, status_code=status.HTTP_201_CREATED)
 def register(body: Credentials, request: Request, db: Session = Depends(get_db)):
-    _limit(request, "auth")
+    check_rate_limit(f"register:{_ip(request)}", settings.register_per_minute)
     user = User(email=body.email, password_hash=hash_password(body.password))
     db.add(user)
     try:
@@ -75,10 +76,15 @@ def register(body: Credentials, request: Request, db: Session = Depends(get_db))
 
 @router.post("/login", response_model=SessionOut)
 def login(body: Credentials, request: Request, db: Session = Depends(get_db)):
-    _limit(request, "auth")
+    # Only failed attempts count, per account (guessing one password) and per IP (spraying)
+    by_email, by_ip = f"login-fail:{body.email}", f"login-fail-ip:{_ip(request)}"
+    require_under_limit(by_email, settings.login_failures_per_email)
+    require_under_limit(by_ip, settings.login_failures_per_ip)
     user = db.query(User).filter(User.email == body.email).first()
     ok = verify_password(body.password, user.password_hash if user else DUMMY_HASH)
     if not user or not ok:
+        record_hit(by_email)
+        record_hit(by_ip)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong email or password.")
     return SessionOut(token=new_session(db, user), email=user.email)
 

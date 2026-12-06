@@ -13,7 +13,6 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
 from app.database import SessionLocal, create_tables
@@ -69,12 +68,13 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 # TODO: For production, restrict origins to the actual frontend domain.
 # Example: origins=["https://arttrace.example.com"]
-# Credentials are only allowed with an explicit origin list: with "*" Starlette
-# would echo back any website's origin and let it act as a signed-in user.
+# Sign-in uses a bearer token, not cookies, so browsers never need to send credentials.
+if settings.cors_origin_list == ["*"]:
+    logger.warning("CORS_ORIGINS is '*': any website can call this API from a browser.")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_credentials=settings.cors_origin_list != ["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -87,12 +87,9 @@ async def security_headers(request, call_next):
     return response
 
 
-# ---------------------------------------------------------------------------
-# Static file serving for uploaded images
-# ---------------------------------------------------------------------------
-upload_dir = os.path.abspath(settings.upload_dir)
-os.makedirs(upload_dir, exist_ok=True)
-app.mount("/static/uploads", StaticFiles(directory=upload_dir), name="uploads")
+# Uploaded images are NOT served as static files: anyone holding a link could open
+# them. They come only from GET /api/reports/{id}/image (owner token or admin key)
+# and GET /api/vault/{id}/image (signed-in owner).
 
 # ---------------------------------------------------------------------------
 # Register API routers

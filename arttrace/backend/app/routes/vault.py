@@ -70,19 +70,38 @@ def save_to_vault(
     os.makedirs(vault_dir, exist_ok=True)
     old_path = report.image_path
     new_path = os.path.join(vault_dir, os.path.basename(old_path))
-    # Move the image out of the public folder first; undo the move if the database save fails
+    # Move the image out of the public folder first; undo the move if the claim fails
     try:
         os.replace(old_path, new_path)
+    except FileNotFoundError:
+        raise _not_found(report_id) from None  # a parallel save or delete got there first
     except OSError as e:
         logger.error("Could not move image of report %s into the vault: %s", report_id, e)
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR, "Could not save the piece. Please try again."
         ) from None
     try:
-        report.image_path = new_path
-        report.image_url = f"/api/vault/{report.id}/image"
-        report.user_id = user.id
-        report.owner_token_hash = None
+        # Compare-and-set: only one of two parallel saves of the same piece can win
+        claimed = (
+            db.query(Report)
+            .filter(
+                Report.id == report.id,
+                Report.user_id.is_(None),
+                Report.owner_token_hash == report.owner_token_hash,
+                Report.deleted_at.is_(None),
+            )
+            .update(
+                {
+                    Report.image_path: new_path,
+                    Report.image_url: f"/api/vault/{report.id}/image",
+                    Report.user_id: user.id,
+                    Report.owner_token_hash: None,
+                },
+                synchronize_session=False,
+            )
+        )
+        if claimed != 1:
+            raise _not_found(report_id)
         db.commit()
     except Exception:
         db.rollback()

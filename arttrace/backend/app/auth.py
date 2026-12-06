@@ -48,6 +48,8 @@ DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 def new_session(db: Session, user: User) -> str:
     """Create a session for the user and return its token (shown once, never stored)."""
     token = secrets.token_urlsafe(32)
+    # Expired sessions are useless; drop them here so the table doesn't grow forever
+    db.query(AuthSession).filter(AuthSession.expires_at <= datetime.now(UTC)).delete()
     db.add(
         AuthSession(
             token_hash=hash_token(token),

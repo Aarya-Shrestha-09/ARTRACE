@@ -36,6 +36,8 @@ logger = logging.getLogger(__name__)
 # Target size for analysis (width, height)
 ANALYSIS_SIZE = (512, 512)
 
+_NEUTRAL_BAND = 0.05  # a metric within 0.05 of an even split counts as leaning neither way
+
 # Shown on every verdict until a measured accuracy exists.
 EXPERIMENTAL_PREFIX = "[EXPERIMENTAL, NOT VALIDATED] "
 
@@ -45,21 +47,56 @@ EXPERIMENTAL_PREFIX = "[EXPERIMENTAL, NOT VALIDATED] "
 # ---------------------------------------------------------------------------
 
 
-def _preprocess_image(image_path: str) -> tuple[np.ndarray, np.ndarray]:
+def normalize_image_mode(img: Image.Image) -> Image.Image:
+    """Return the image in L, LA, RGB or RGBA without losing its tonal range.
+
+    Pillow's own convert() clips 16-bit and 32-bit grayscale (modes I;16, I, F) at
+    255, so a 16-bit scan turns almost entirely white. Scale those to 8 bits instead.
+    """
+    if img.mode in ("L", "LA", "RGB", "RGBA"):
+        return img
+    if img.mode.startswith("I") or img.mode == "F":
+        arr = np.asarray(img, dtype=np.float64)
+        finite = arr[np.isfinite(arr)]
+        lo = 0.0
+        if img.mode == "F":
+            hi = 1.0 if finite.size and 0.0 <= finite.min() and finite.max() <= 1.0 else None
+        else:
+            hi = 65535.0 if finite.size and 0.0 <= finite.min() and finite.max() <= 65535 else None
+        if hi is None:  # unknown range: stretch what is there
+            lo = float(finite.min()) if finite.size else 0.0
+            hi = float(finite.max()) if finite.size else 1.0
+        scaled = (np.nan_to_num(arr, nan=lo) - lo) / max(hi - lo, 1e-12) * 255.0
+        return Image.fromarray(np.clip(np.rint(scaled), 0, 255).astype(np.uint8), mode="L")
+    has_alpha = "A" in img.getbands() or "transparency" in img.info
+    return img.convert("RGBA" if has_alpha else "RGB")
+
+
+class AnalysisError(Exception):
+    """Raised when the engine cannot analyse an image. Never turned into a fake report."""
+
+
+class UnsuitableImageError(AnalysisError):
+    """The image decoded fine but has nothing to measure (blank, pure noise, too small).
+
+    Its message is written for the person who uploaded it and is safe to show them.
+    """
+
+
+# Smallest side, in pixels, that the metrics can say anything about.
+MIN_IMAGE_SIDE = 64
+
+
+def _preprocess_image(source: "str | Image.Image") -> tuple[np.ndarray, np.ndarray]:
     """
     Load and preprocess an image for analysis.
 
     Steps:
-    1. Open image safely via Pillow.
-    2. Handle alpha channels by compositing onto white background.
-    3. Convert to RGB.
+    1. Open image safely via Pillow (or take an already decoded image).
+    2. Bring any mode (incl. 16-bit grayscale) to L/LA/RGB/RGBA without clipping.
+    3. Handle alpha channels by compositing onto white background.
     4. Resize to 512x512 with high-quality resampling.
-    5. Build RGB float64 array in [0, 1].
-    6. Convert to grayscale (luminance).
-    7. Normalize intensity to [0.0, 1.0] float64.
-
-    Args:
-        image_path: Path to the image file on disk.
+    5. Build RGB float64 array in [0, 1] and grayscale (luminance) in [0, 1].
 
     Returns:
         Tuple of (gray, rgb):
@@ -68,19 +105,27 @@ def _preprocess_image(image_path: str) -> tuple[np.ndarray, np.ndarray]:
 
     Raises:
         ValueError: If the image cannot be loaded or processed.
+        UnsuitableImageError: If the image is too small to measure.
     """
-    try:
-        img = Image.open(image_path)
-        img.load()  # Force full load to catch truncated images
-    except Exception as e:
-        raise ValueError(f"Failed to load image: {e}") from e
+    if isinstance(source, Image.Image):
+        img = source
+    else:
+        try:
+            img = Image.open(source)
+            img.load()  # Force full load to catch truncated images
+        except Exception as e:
+            raise ValueError(f"Failed to load image: {e}") from e
+
+    if min(img.size) < MIN_IMAGE_SIDE:
+        raise UnsuitableImageError(
+            f"The image is too small to analyse ({img.size[0]}x{img.size[1]} pixels). "
+            f"Each side must be at least {MIN_IMAGE_SIDE} pixels."
+        )
+
+    img = normalize_image_mode(img)
 
     # Handle alpha channel: composite onto white background
-    if img.mode == "RGBA":
-        background = Image.new("RGBA", img.size, (255, 255, 255, 255))
-        background.paste(img, mask=img.split()[3])  # Use alpha as mask
-        img = background.convert("RGB")
-    elif img.mode == "LA" or img.mode == "PA":
+    if img.mode in ("RGBA", "LA"):
         img = img.convert("RGBA")
         background = Image.new("RGBA", img.size, (255, 255, 255, 255))
         background.paste(img, mask=img.split()[3])
@@ -88,19 +133,53 @@ def _preprocess_image(image_path: str) -> tuple[np.ndarray, np.ndarray]:
     elif img.mode != "RGB":
         img = img.convert("RGB")
 
+    # Blank/noise check before resizing: upscaling a small noise image smooths it
+    # into something that no longer looks like noise.
+    probe = img.convert("L")
+    probe.thumbnail(ANALYSIS_SIZE, Image.Resampling.BOX)  # only ever shrinks
+    _check_measurable(np.asarray(probe, dtype=np.float64) / 255.0)
+
     # Resize to analysis size
     img = img.resize(ANALYSIS_SIZE, Image.Resampling.LANCZOS)
 
     # RGB float64 array in [0, 1]
     rgb_array = np.array(img, dtype=np.float64) / 255.0
 
-    # Convert to grayscale (luminance)
-    img_gray = img.convert("L")
-
-    # Convert to numpy float64 normalized to [0, 1]
-    gray_array = np.array(img_gray, dtype=np.float64) / 255.0
+    # Grayscale (luminance), float64 in [0, 1]
+    gray_array = np.array(img.convert("L"), dtype=np.float64) / 255.0
 
     return gray_array, rgb_array
+
+
+# Below this spread of grey levels (about half of one 8-bit step) the image is effectively one flat tone.
+_FLAT_STD = 0.002
+# Spectral flatness (geometric / arithmetic mean of the power spectrum): about 0.56 for
+# white noise, under 0.45 for anything with structure, even dithered or very grainy images.
+_NOISE_FLATNESS = 0.5
+
+
+def _spectral_flatness(gray: np.ndarray) -> float:
+    power = np.abs(np.fft.fft2(gray - gray.mean())) ** 2
+    power = power.ravel()[1:] + 1e-20  # drop the DC term
+    return float(np.exp(np.mean(np.log(power))) / np.mean(power))
+
+
+def _check_measurable(gray: np.ndarray) -> None:
+    """Refuse images the metrics cannot honestly score: blank pages and pure random noise.
+
+    Without this they get a confident-looking mid grade (blank page and static both
+    scored about 5.2), which says nothing about who made them.
+    """
+    if float(gray.std()) < _FLAT_STD:
+        raise UnsuitableImageError(
+            "The image is blank or a single flat colour, so there is no structure to "
+            "measure. No grade was given."
+        )
+    if _spectral_flatness(gray) > _NOISE_FLATNESS:
+        raise UnsuitableImageError(
+            "The image looks like random noise (no structure at any scale), "
+            "which these measurements cannot grade. No grade was given."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -213,6 +292,22 @@ def _metric_human_signal(name: str, norm_val: float) -> float:
     return ai_distance / (human_distance + ai_distance + 1e-9)
 
 
+def _metric_agreement(signals: list[float], weights: list[float], overall: float) -> float:
+    """Weighted share of metrics leaning the same way as the overall score (0-1).
+
+    A metric within the neutral band of 0.5 leans neither way and does not agree.
+    """
+    direction = np.sign(overall - 0.5)
+    total = sum(weights) or 1.0
+    if direction == 0:
+        return 0.0
+    agree = sum(
+        w for s, w in zip(signals, weights)
+        if abs(s - 0.5) >= _NEUTRAL_BAND and np.sign(s - 0.5) == direction
+    )
+    return float(agree / total)
+
+
 def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str) -> dict:
     """
     Compute provenance scores from structural metrics using Min-Max
@@ -264,10 +359,11 @@ def _compute_scores(metrics: dict[str, float], medium: str, declared_origin: str
     # Uncertainty: higher when scores are close to 50/50
     uncertainty = round((1.0 - abs(human_raw - 0.5) * 2) * 100, 1)
 
-    # Confidence: 70% distance from 50/50, 30% spread of the per-metric signals.
-    # Note: a larger spread means the metrics disagree more, yet it raises this score.
-    signal_spread = float(np.std(t_human_scores))
-    confidence_raw = (1.0 - uncertainty / 100.0) * 0.7 + min(signal_spread / 0.3, 1.0) * 0.3
+    # Signal strength: 70% distance from 50/50, 30% agreement (the weighted share of
+    # metrics that lean the same way as the overall score). It used to use the spread
+    # of the signals, which rose when the metrics disagreed: backwards.
+    agreement = _metric_agreement(t_human_scores, weight_list, human_raw)
+    confidence_raw = (1.0 - uncertainty / 100.0) * 0.7 + agreement * 0.3
     confidence = round(max(10.0, min(90.0, confidence_raw * 100)), 1)
 
     # Overall assessment
@@ -345,12 +441,13 @@ def _generate_explanation(
     if fd > 1.4:
         findings.append(
             f"The fractal dimension ({fd:.2f}) suggests multi-scale structural "
-            f"complexity that is commonly observed in human-created artwork."
+            f"complexity. The placeholder references put this nearer the human-made profile."
         )
     elif fd < 1.2:
         findings.append(
             f"The fractal dimension ({fd:.2f}) is relatively low, which may indicate "
-            f"smoother, less self-similar structure sometimes seen in generated images."
+            f"smoother, less self-similar structure. Smooth hand-made work (airbrush, "
+            f"soft gradients) can score this way too."
         )
 
     entropy = metrics.get("shannonEntropy", 0)
@@ -369,12 +466,13 @@ def _generate_explanation(
     if lev > 0.8:
         findings.append(
             f"High local entropy variance ({lev:.3f}) suggests uneven complexity "
-            f"distribution, which is more typical of human artistic choices."
+            f"distribution. The placeholder references treat this as leaning human-made."
         )
     elif lev < 0.1:
         findings.append(
             f"Low local entropy variance ({lev:.3f}) indicates uniform complexity "
-            f"distribution across the image, sometimes observed in AI outputs."
+            f"distribution across the image. The placeholder references treat this as "
+            f"leaning AI, but flat or minimal hand-made work can look the same."
         )
 
     sp = metrics.get("scalePersistence", 0)
@@ -388,21 +486,19 @@ def _generate_explanation(
     if -2.5 < fss < -1.5:
         findings.append(
             f"The spectral slope ({fss:.2f}) falls within the range typical of "
-            f"natural scenes and human-created imagery."
+            f"natural scenes. Many AI images fall in this range too."
         )
 
     ss = metrics.get("structuralStability", 0)
     if ss < 0.05:
         findings.append(
             f"Low structural stability variance ({ss:.4f}) indicates the image's "
-            f"information content is robust to noise perturbation, a hallmark of "
-            f"genuine photographic or hand-crafted structure."
+            f"information content barely changes when slight noise is added."
         )
     elif ss > 0.15:
         findings.append(
             f"High structural stability variance ({ss:.4f}) suggests the image's "
-            f"detail may be superficial and sensitive to noise perturbation, which "
-            f"is sometimes observed in AI-generated outputs."
+            f"information content shifts noticeably when slight noise is added."
         )
 
     if not findings:
@@ -529,7 +625,6 @@ GRADE_SCALE_TEXT = (
     "grade's accuracy has not been measured."
 )
 
-_NEUTRAL_BAND = 0.05  # a metric within 0.05 of an even split counts as leaning neither way
 
 
 def grade_from_human_consistency(human_consistency: float) -> float:
@@ -642,8 +737,9 @@ def _build_breakdown(metrics: dict[str, float], scores: dict) -> dict:
 
     signal_text = (
         f"Signal strength is {conf:.0f} out of 100 (clamped to 10-90). 70% of it comes from "
-        f"how far the score is from an even 50/50 split, and 30% from how much the "
-        f"{len(items)} measurements differ from each other. It is not a probability that "
+        f"how far the score is from an even 50/50 split, and 30% from how many of the "
+        f"{len(items)} measurements (by weight) lean the same way as the overall score. "
+        f"It is not a probability that "
         f"the verdict is right: no accuracy has been measured."
     )
 
@@ -665,17 +761,13 @@ def _build_breakdown(metrics: dict[str, float], scores: dict) -> dict:
     }
 
 
-class AnalysisError(Exception):
-    """Raised when the engine cannot analyse an image. Never turned into a fake report."""
-
-
 # ---------------------------------------------------------------------------
 # Main public API
 # ---------------------------------------------------------------------------
 
 
 def analyze_artwork(
-    image_path: str,
+    image_path: "str | Image.Image",
     medium: str,
     declared_origin: str,
     style: str | None = None,
@@ -693,7 +785,7 @@ def analyze_artwork(
     If any step fails, raises AnalysisError (no placeholder result is produced).
 
     Args:
-        image_path: Path to the uploaded image file.
+        image_path: Path to the uploaded image file, or an already decoded image.
         medium: Declared artistic medium (e.g., "oil", "digital_art").
         declared_origin: Declared origin (e.g., "human", "ai_generated").
         style: Optional style description.
@@ -776,6 +868,8 @@ def analyze_artwork(
             "breakdown": _build_breakdown(metrics, scores),
         }
 
+    except AnalysisError:
+        raise
     except Exception as e:
-        logger.warning("Analysis engine failed for '%s': %s", image_path, e, exc_info=True)
+        logger.warning("Analysis engine failed: %s", e, exc_info=True)
         raise AnalysisError(str(e)) from e

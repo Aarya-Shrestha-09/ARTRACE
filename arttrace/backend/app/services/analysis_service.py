@@ -10,10 +10,12 @@ import json
 import logging
 from datetime import UTC, datetime
 
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from analysis_engine.analyzer import analyze_artwork
 from app.models import Metric, Report
+from app.utils.converters import image_url_for
 
 logger = logging.getLogger(__name__)
 
@@ -21,12 +23,13 @@ logger = logging.getLogger(__name__)
 def run_analysis_and_save(
     db: Session,
     image_path: str,
-    image_url: str,
     declared_origin: str,
     medium: str,
     style: str | None = None,
     subject: str | None = None,
     owner_token_hash: str | None = None,
+    user_id: str | None = None,
+    image: Image.Image | None = None,
 ) -> Report:
     """
     Run the analysis engine on an uploaded image and persist results to the database.
@@ -34,7 +37,8 @@ def run_analysis_and_save(
     Args:
         db: SQLAlchemy session.
         image_path: Absolute path to the saved image file.
-        image_url: Public URL where the image can be accessed.
+        image: The decoded upload, if already in memory (saves reading it back).
+        user_id: Set to save the piece straight into that account's vault.
         declared_origin: User-declared origin of the artwork.
         medium: User-declared artistic medium.
         style: Optional style description.
@@ -45,7 +49,7 @@ def run_analysis_and_save(
     """
     # Run the analysis engine
     result = analyze_artwork(
-        image_path=image_path,
+        image_path=image if image is not None else image_path,
         medium=medium,
         declared_origin=declared_origin,
         style=style,
@@ -60,7 +64,7 @@ def run_analysis_and_save(
     # Create the report
     report = Report(
         image_path=image_path,
-        image_url=image_url,
+        image_url="",  # set below once the id exists
         declared_origin=declared_origin,
         medium=medium,
         style=style,
@@ -77,10 +81,12 @@ def run_analysis_and_save(
         score_breakdown=json.dumps(result["breakdown"]),
         created_at=datetime.now(UTC),
         owner_token_hash=owner_token_hash,
+        user_id=user_id,
     )
 
     db.add(report)
     db.flush()  # Generate ID
+    report.image_url = image_url_for(report)
 
     # Create the metrics record
     metric = Metric(

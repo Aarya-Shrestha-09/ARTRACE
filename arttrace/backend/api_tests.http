@@ -54,7 +54,7 @@ X-Owner-Token: <OWNER_TOKEN>
 ### Analyze artwork (multipart upload)
 ###
 ### IMPORTANT: Replace ./sample.jpg with the path to a real image file.
-### Supported formats: jpg, jpeg, png, webp (max 25MB).
+### Supported formats: jpg, jpeg, png, webp, heic (max 25MB, each side at least 64 px).
 ###
 ### The REST Client extension resolves "< ./path" relative to this file,
 ### so place a test image in the backend/ directory, or use an absolute path.

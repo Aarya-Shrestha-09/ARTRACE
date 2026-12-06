@@ -6,6 +6,8 @@ import os
 from PIL import Image
 from PIL.ExifTags import Base as ExifBase
 
+from tests.conftest import art_image
+
 ADMIN = {"X-Admin-Key": "test-admin-key"}
 
 
@@ -27,7 +29,18 @@ def _upload(client, name="art.png", data=None, mime="image/png"):
 
 
 def _stored_path(upload_dir, created):
-    return os.path.join(upload_dir, created["imageUrl"].rsplit("/", 1)[1])
+    """Where the report's image file is on disk (read from the database)."""
+    from app.database import get_db
+    from app.main import app
+    from app.models import Report
+
+    db = next(app.dependency_overrides[get_db]())
+    try:
+        path = db.get(Report, created["reportId"]).image_path
+    finally:
+        db.close()
+    assert os.path.dirname(path) == os.path.abspath(upload_dir)
+    return path
 
 
 def test_owner_token_required_to_view_and_delete(client):
@@ -63,13 +76,13 @@ def test_exif_and_gps_stripped(client, test_upload_dir):
     exif[ExifBase.Make] = "SECRET-PHONE"
     exif[ExifBase.GPSInfo] = {2: (51.0, 30.0, 0.0)}
     buf = io.BytesIO()
-    Image.new("RGB", (64, 64), (10, 200, 30)).save(buf, format="JPEG", exif=exif)
+    art_image((64, 64)).save(buf, format="JPEG", exif=exif, comment=b"SECRET-COMMENT")
     buf.seek(0)
 
     created = _upload(client, "photo.jpg", buf, "image/jpeg").json()
     with open(_stored_path(test_upload_dir, created), "rb") as f:
         raw = f.read()
-    assert b"Jane Doe" not in raw and b"SECRET-PHONE" not in raw
+    assert b"Jane Doe" not in raw and b"SECRET-PHONE" not in raw and b"SECRET-COMMENT" not in raw
     with Image.open(io.BytesIO(raw)) as stored:
         assert not stored.getexif()
 
@@ -78,11 +91,11 @@ def test_exif_rotation_kept_upright(client, test_upload_dir):
     exif = Image.Exif()
     exif[ExifBase.Orientation] = 6  # rotate 90 degrees on display
     buf = io.BytesIO()
-    Image.new("RGB", (80, 40), (50, 50, 50)).save(buf, format="JPEG", exif=exif)
+    art_image((160, 80)).save(buf, format="JPEG", exif=exif)
     buf.seek(0)
     created = _upload(client, "photo.jpg", buf, "image/jpeg").json()
     with Image.open(_stored_path(test_upload_dir, created)) as stored:
-        assert stored.size == (40, 80)
+        assert stored.size == (80, 160)
 
 
 def test_rejects_non_image_with_image_name(client, test_upload_dir):
@@ -165,6 +178,15 @@ def test_cors_does_not_reflect_any_origin_with_credentials(client):
     r = client.get("/", headers={"Origin": "https://evil.example", "Cookie": "a=b"})
     assert r.headers.get("access-control-allow-credentials") != "true"
     assert r.headers.get("access-control-allow-origin") in (None, "*")
+
+
+def test_cors_closed_by_default():
+    """With no CORS_ORIGINS set, only local dev servers may call the API from a browser."""
+    from app.config import Settings
+
+    origins = Settings(_env_file=None).cors_origin_list
+    assert "*" not in origins
+    assert all(o.startswith("http://localhost:") for o in origins)
 
 
 def test_nosniff_header(client):

@@ -8,6 +8,7 @@ Eliminates duplication between analysis and reports routes.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 from analysis_engine.analyzer import grade_from_human_consistency
 from app.models import Report
@@ -20,12 +21,32 @@ from app.schemas import (
 )
 
 
+def _iso_utc(dt: datetime | None) -> str:
+    """ISO time with its UTC offset. SQLite hands times back without a zone, and a
+    browser reads a zone-less time as local time, shifting every date by hours."""
+    if dt is None:
+        return ""
+    return (dt if dt.tzinfo else dt.replace(tzinfo=UTC)).isoformat()
+
+
+def image_url_for(report: Report) -> str:
+    """Where the report's owner fetches its image. Never a public link.
+
+    Relative on purpose: an absolute URL built from the request's Host header could be
+    poisoned by whoever sent the request. Older reports stored a public
+    /static/uploads link; this replaces it on the way out.
+    """
+    if report.user_id is not None:
+        return f"/api/vault/{report.id}/image"
+    return f"/api/reports/{report.id}/image"
+
+
 def report_to_response(report: Report) -> ReportResponse:
     """Convert an ORM Report (with loaded metrics) to a ReportResponse schema."""
     metrics_obj = report.metrics
     return ReportResponse(
         reportId=report.id,
-        imageUrl=report.image_url,
+        imageUrl=image_url_for(report),
         declaredOrigin=report.declared_origin,
         medium=report.medium,
         style=report.style,
@@ -70,7 +91,7 @@ def report_to_response(report: Report) -> ReportResponse:
             humanReviewRecommendation=report.human_review_recommendation,
         ),
         breakdown=json.loads(report.score_breakdown) if report.score_breakdown else None,
-        createdAt=report.created_at.isoformat() if report.created_at else "",
+        createdAt=_iso_utc(report.created_at),
     )
 
 
@@ -78,11 +99,11 @@ def report_to_list_item(report: Report) -> ReportListItem:
     """Convert an ORM Report to a dashboard list item."""
     return ReportListItem(
         reportId=report.id,
-        imageUrl=report.image_url,
+        imageUrl=image_url_for(report),
         medium=report.medium,
         declaredOrigin=report.declared_origin,
         overallAssessment=report.overall_assessment,
         confidence=report.confidence,
         grade=grade_from_human_consistency(report.human_consistency),
-        createdAt=report.created_at.isoformat() if report.created_at else "",
+        createdAt=_iso_utc(report.created_at),
     )

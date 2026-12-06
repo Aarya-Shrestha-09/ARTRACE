@@ -52,7 +52,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - **Interactive OpenAPI Docs:** `http://localhost:8000/docs`
 
 ### File Storage & Database
-- **Uploads:** Saved in `backend/uploads/` and served statically at `/static/uploads/{filename}`.
+- **Uploads:** Saved in `backend/uploads/` (signed-in users: `vault/`). They are never served publicly: the owner fetches them from `GET /api/reports/{id}/image` (with `X-Owner-Token`) or `GET /api/vault/{id}/image` (signed in). `imageUrl` in every report is that relative path.
 - **Database:** By default, a SQLite database is created at `backend/arttrace.db`.
   - Use the **SQLite Viewer** VS Code extension to easily inspect the `reports` and `metrics` tables.
 
@@ -87,10 +87,12 @@ pytest tests/ -v
 - **Owner token:** `POST /api/analyze` returns an `ownerToken` once. Only its hash is stored. Send it as `X-Owner-Token` to view (`GET /api/reports/{id}`), delete or restore that report. Keep it on the user's device; it cannot be recovered.
 - **Admin key:** listing every report (`GET /api/reports`) needs `X-Admin-Key` matching `ADMIN_API_KEY`. Leave it empty to turn listing off. Reports created before owner tokens existed can only be reached with the admin key.
 - **Accounts:** `POST /api/auth/register` and `POST /api/auth/login` take `{"email", "password"}` (10 to 128 characters) and return a session `token`; send it as `Authorization: Bearer <token>`. Passwords are stored as salted scrypt hashes; sessions last `SESSION_DAYS` (default 30) and only their hash is stored. `POST /api/auth/logout` ends one. There is no password reset yet.
-- **Private vault:** after analysing, `POST /api/vault/{id}` with both the session token and the report's `X-Owner-Token` saves the piece to that account. The image moves from the public `uploads/` folder to `VAULT_DIR` and is only served by `GET /api/vault/{id}/image` to its owner. `GET /api/vault` lists saved pieces. Once saved, the owner token stops working and the admin key cannot open or list the piece; anyone else gets the same 404 as a missing ID. Delete and restore with the session token on the `/api/reports/{id}` routes.
-- **Privacy:** uploads are checked to be real JPEG/PNG/WebP images, then re-encoded as PNG, which strips EXIF/GPS and other metadata.
+- **Private vault:** uploading while signed in (`Authorization: Bearer <token>` on `POST /api/analyze`) saves the piece straight to that account, with no owner token. For a piece analysed while signed out, `POST /api/vault/{id}` with both the session token and the report's `X-Owner-Token` saves the piece to that account. The image moves from `uploads/` to `VAULT_DIR` and is only served by `GET /api/vault/{id}/image` to its owner. `GET /api/vault` lists saved pieces. Once saved, the owner token stops working and the admin key cannot open or list the piece; anyone else gets the same 404 as a missing ID. Delete and restore with the session token on the `/api/reports/{id}` routes.
+- **Privacy:** uploads are checked to be real JPEG, PNG, WebP or HEIC images, then re-encoded (PNG, or JPEG quality 95 for JPEG/HEIC sources), which strips EXIF/GPS, comments and other metadata.
+- **Unsuitable images:** blank or single-colour images, pure random noise, and images under 64 pixels on a side get a 422 with a plain reason and no grade, instead of a meaningless mid grade. A damaged or cut-off file gets a 400.
 - **Deletes are recoverable:** `DELETE` moves the report and image to the trash (`TRASH_DIR`); `POST /api/reports/{id}/restore` brings it back. Trashed reports are purged after `DELETE_RETENTION_DAYS` (default 30).
-- **Abuse limits:** `RATE_LIMIT_PER_MINUTE` uploads per IP, `MAX_CONCURRENT_ANALYSES` at once, and `MAX_IMAGE_PIXELS` per image. The rate limit is in-memory per process; behind a proxy, limit there too.
+- **CORS:** `CORS_ORIGINS` defaults to local dev servers only (`http://localhost:3000,http://localhost:5173`). Set your frontend's origin in production. Credentials are never needed (sign-in uses a bearer token).
+- **Abuse limits:** `RATE_LIMIT_PER_MINUTE` uploads per IP; `REGISTER_PER_MINUTE` sign-ups per IP; failed sign-ins only (`LOGIN_FAILURES_PER_EMAIL`, `LOGIN_FAILURES_PER_IP`), so successful sign-ins from a shared network are never blocked; `MAX_CONCURRENT_ANALYSES` at once, and `MAX_IMAGE_PIXELS` per image. The rate limit is in-memory per process; behind a proxy, limit there too.
 - **Back up** `arttrace.db`, `uploads/`, `uploads_trash/` and `vault/` together; nothing in the app does this for you.
 
 ## Example API Request
@@ -111,7 +113,7 @@ curl -X POST "http://localhost:8000/api/analyze" \
 ```json
 {
   "reportId": "b8f04176-a4c3-4d43-987d-88f11c828231",
-  "imageUrl": "http://localhost:8000/static/uploads/7a5b32f22b.jpg",
+  "imageUrl": "/api/reports/b8f04176-a4c3-4d43-987d-88f11c828231/image",
   "declaredOrigin": "human",
   "medium": "oil",
   "style": null,
