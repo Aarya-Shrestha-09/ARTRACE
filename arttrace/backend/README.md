@@ -82,6 +82,15 @@ pytest tests/ -v
 
 ---
 
+## Access, Privacy and Deletes
+
+- **Owner token:** `POST /api/analyze` returns an `ownerToken` once. Only its hash is stored. Send it as `X-Owner-Token` to view (`GET /api/reports/{id}`), delete or restore that report. Keep it on the user's device; it cannot be recovered.
+- **Admin key:** listing every report (`GET /api/reports`) needs `X-Admin-Key` matching `ADMIN_API_KEY`. Leave it empty to turn listing off. Reports created before owner tokens existed can only be reached with the admin key.
+- **Privacy:** uploads are checked to be real JPEG/PNG/WebP images, then re-encoded as PNG, which strips EXIF/GPS and other metadata.
+- **Deletes are recoverable:** `DELETE` moves the report and image to the trash (`TRASH_DIR`); `POST /api/reports/{id}/restore` brings it back. Trashed reports are purged after `DELETE_RETENTION_DAYS` (default 30).
+- **Abuse limits:** `RATE_LIMIT_PER_MINUTE` uploads per IP, `MAX_CONCURRENT_ANALYSES` at once, and `MAX_IMAGE_PIXELS` per image. The rate limit is in-memory per process; behind a proxy, limit there too.
+- **Back up** `arttrace.db`, `uploads/` and `uploads_trash/` together; nothing in the app does this for you.
+
 ## Example API Request
 
 To analyze an artwork, send a `multipart/form-data` request to `POST /api/analyze`. 

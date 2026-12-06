@@ -117,6 +117,8 @@ class ReportResponse(BaseModel):
     image_url: str = Field(..., alias="imageUrl")
     declared_origin: str = Field(..., alias="declaredOrigin")
     medium: str
+    # Returned once, on upload. Send it as X-Owner-Token to view, delete or restore.
+    owner_token: str | None = Field(None, alias="ownerToken")
     style: str | None = None
     subject: str | None = None
     scores: ScoresSchema

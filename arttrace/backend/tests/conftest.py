@@ -75,9 +75,14 @@ def test_db(test_engine):
 def test_upload_dir(monkeypatch):
     """Create a temporary upload directory for each test."""
     tmpdir = tempfile.mkdtemp(prefix="arttrace_test_uploads_")
+    trashdir = tempfile.mkdtemp(prefix="arttrace_test_trash_")
     monkeypatch.setattr("app.config.settings.upload_dir", tmpdir)
+    monkeypatch.setattr("app.config.settings.trash_dir", trashdir)
+    monkeypatch.setattr("app.config.settings.rate_limit_per_minute", 1000)
+    monkeypatch.setattr("app.config.settings.admin_api_key", "test-admin-key")
     yield tmpdir
     shutil.rmtree(tmpdir, ignore_errors=True)
+    shutil.rmtree(trashdir, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

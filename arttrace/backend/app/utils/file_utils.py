@@ -10,11 +10,15 @@ import uuid
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+from PIL import Image, ImageOps
 
 logger = logging.getLogger(__name__)
 
 # Allowed image extensions (lowercase, without dot)
 ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
+
+# Pillow formats accepted after reading the actual file contents
+ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 # Allowed MIME types
 ALLOWED_MIME_TYPES = {
@@ -29,7 +33,7 @@ def _get_extension(filename: str) -> str:
     return Path(filename).suffix.lstrip(".").lower()
 
 
-def validate_image_file(file: UploadFile, max_bytes: int) -> None:
+def validate_image_file(file: UploadFile, max_bytes: int, max_pixels: int) -> None:
     """
     Validate an uploaded image file.
 
@@ -86,10 +90,40 @@ def validate_image_file(file: UploadFile, max_bytes: int) -> None:
             detail="Uploaded file is empty.",
         )
 
+    # Check the real contents, not just the name: must be a genuine image of a
+    # sane pixel count (a few MB of JPEG can otherwise decode to GBs of RAM).
+    try:
+        with Image.open(file.file) as img:
+            if img.format not in ALLOWED_FORMATS:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="File is not a JPEG, PNG or WebP image.",
+                )
+            width, height = img.size
+            if width * height > max_pixels:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Image too large ({width}x{height}). Maximum is {max_pixels:,} pixels.",
+                )
+            img.verify()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File is not a valid image.",
+        ) from e
+    finally:
+        file.file.seek(0)
+
 
 def save_upload(file: UploadFile, upload_dir: str) -> tuple[str, str]:
     """
-    Save an uploaded file to disk with a unique, safe filename.
+    Save an uploaded image to disk with a unique, safe filename.
+
+    The image is decoded and re-encoded as lossless PNG, which drops all
+    metadata (EXIF, GPS, camera, author) while keeping the exact pixels the
+    analysis sees. EXIF rotation is applied first so the picture stays upright.
 
     Args:
         file: The uploaded file.
@@ -101,14 +135,16 @@ def save_upload(file: UploadFile, upload_dir: str) -> tuple[str, str]:
     """
     os.makedirs(upload_dir, exist_ok=True)
 
-    ext = _get_extension(file.filename or "image.png")
-    safe_filename = f"{uuid.uuid4().hex}.{ext}"
+    safe_filename = f"{uuid.uuid4().hex}.png"
     file_path = os.path.join(upload_dir, safe_filename)
 
     try:
-        with open(file_path, "wb") as f:
-            content = file.file.read()
-            f.write(content)
+        with Image.open(file.file) as src:
+            img = ImageOps.exif_transpose(src)
+            if img.mode not in ("RGB", "RGBA", "L", "LA"):
+                has_alpha = "A" in img.getbands() or "transparency" in img.info
+                img = img.convert("RGBA" if has_alpha else "RGB")
+            img.save(file_path, format="PNG")
     except OSError as e:
         logger.error("Failed to save uploaded file: %s", e)
         raise HTTPException(
@@ -116,7 +152,7 @@ def save_upload(file: UploadFile, upload_dir: str) -> tuple[str, str]:
             detail="Failed to save uploaded file.",
         ) from e
 
-    logger.info("Saved upload: %s (%d bytes)", safe_filename, len(content))
+    logger.info("Saved upload: %s", safe_filename)
     return file_path, safe_filename
 
 

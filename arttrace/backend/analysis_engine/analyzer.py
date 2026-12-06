@@ -482,6 +482,7 @@ def _mock_analysis_result() -> dict:
     indicate the result is a fallback.
     """
     return {
+        "isMock": True,
         "metrics": {
             "fractalDimension": 0.0,
             "shannonEntropy": 0.0,
