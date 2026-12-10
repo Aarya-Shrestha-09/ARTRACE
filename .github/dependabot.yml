@@ -1,0 +1,7 @@
+# Weekly pull requests when a pinned backend library has a newer or patched version
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /arttrace/backend
+    schedule:
+      interval: weekly
