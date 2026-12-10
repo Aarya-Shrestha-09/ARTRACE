@@ -13,6 +13,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
 from app.database import SessionLocal, create_tables
@@ -61,6 +62,9 @@ app = FastAPI(
     ),
     version="0.1.0",
     lifespan=lifespan,
+    docs_url="/docs" if settings.enable_docs else None,
+    redoc_url="/redoc" if settings.enable_docs else None,
+    openapi_url="/openapi.json" if settings.enable_docs else None,
 )
 
 # ---------------------------------------------------------------------------
@@ -78,6 +82,71 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Room for the form fields around the image in a multipart upload
+_MAX_BODY = settings.max_upload_bytes + 1024 * 1024
+
+
+def _too_large_response() -> JSONResponse:
+    return JSONResponse(
+        {"detail": f"Request too large. Maximum upload is {settings.max_upload_mb}MB."},
+        status_code=413,
+    )
+
+
+class BodySizeLimit:
+    """Refuse bodies over _MAX_BODY while they arrive, before anything is written to disk.
+
+    Without this, a multi-gigabyte upload is saved to a temp file in full and only then
+    checked against max_upload_mb, so one request could fill the server's disk.
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length")
+        if length is not None and (not length.isdigit() or int(length) > _MAX_BODY):
+            return await _too_large_response()(scope, receive, send)
+
+        received = 0
+        too_large = False
+        started = False
+
+        async def limited_receive():
+            nonlocal received, too_large
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > _MAX_BODY:  # chunked upload with no Content-Length
+                    too_large = True
+                    raise _BodyTooLarge
+            return message
+
+        async def guarded_send(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                # The framework turns a failed body read into its own 400; answer 413 instead
+                if too_large:
+                    raise _BodyTooLarge
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, guarded_send)
+        except _BodyTooLarge:
+            if not started:
+                await _too_large_response()(scope, receive, send)
+
+
+class _BodyTooLarge(Exception):
+    pass
+
+
+app.add_middleware(BodySizeLimit)
+
 
 @app.middleware("http")
 async def security_headers(request, call_next):

@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     vault_dir: str = "vault"
     session_days: int = 30
 
+    # Interactive API docs (/docs, /redoc, /openapi.json). Off by default so the
+    # public site doesn't hand out a map of every route; turn on for local development.
+    enable_docs: bool = False
+
     # API server host and port (used when running via __main__ or scripts)
     api_host: str = "0.0.0.0"
     api_port: int = 8000

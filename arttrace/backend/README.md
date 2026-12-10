@@ -49,7 +49,7 @@ Start the FastAPI development server:
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 - **API Base URL:** `http://localhost:8000`
-- **Interactive OpenAPI Docs:** `http://localhost:8000/docs`
+- **Interactive OpenAPI Docs:** `http://localhost:8000/docs` (set `ENABLE_DOCS=true` in `.env` first; off by default)
 
 ### File Storage & Database
 - **Uploads:** Saved in `backend/uploads/` (signed-in users: `vault/`). They are never served publicly: the owner fetches them from `GET /api/reports/{id}/image` (with `X-Owner-Token`) or `GET /api/vault/{id}/image` (signed in). `imageUrl` in every report is that relative path.
