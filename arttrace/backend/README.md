@@ -52,7 +52,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 - **Interactive OpenAPI Docs:** `http://localhost:8000/docs`
 
 ### File Storage & Database
-- **Uploads:** Saved in `backend/uploads/` and served statically at `/static/uploads/{filename}`.
+- **Uploads:** Saved in `backend/uploads/` (signed-in users: `vault/`). They are never served publicly: the owner fetches them from `GET /api/reports/{id}/image` (with `X-Owner-Token`) or `GET /api/vault/{id}/image` (signed in). `imageUrl` in every report is that relative path.
 - **Database:** By default, a SQLite database is created at `backend/arttrace.db`.
   - Use the **SQLite Viewer** VS Code extension to easily inspect the `reports` and `metrics` tables.
 
@@ -82,6 +82,19 @@ pytest tests/ -v
 
 ---
 
+## Access, Privacy and Deletes
+
+- **Owner token:** `POST /api/analyze` returns an `ownerToken` once. Only its hash is stored. Send it as `X-Owner-Token` to view (`GET /api/reports/{id}`), delete or restore that report. Keep it on the user's device; it cannot be recovered.
+- **Admin key:** listing every report (`GET /api/reports`) needs `X-Admin-Key` matching `ADMIN_API_KEY`. Leave it empty to turn listing off. Reports created before owner tokens existed can only be reached with the admin key.
+- **Accounts:** `POST /api/auth/register` and `POST /api/auth/login` take `{"email", "password"}` (10 to 128 characters) and return a session `token`; send it as `Authorization: Bearer <token>`. Passwords are stored as salted scrypt hashes; sessions last `SESSION_DAYS` (default 30) and only their hash is stored. `POST /api/auth/logout` ends one. There is no password reset yet.
+- **Private vault:** uploading while signed in (`Authorization: Bearer <token>` on `POST /api/analyze`) saves the piece straight to that account, with no owner token. For a piece analysed while signed out, `POST /api/vault/{id}` with both the session token and the report's `X-Owner-Token` saves the piece to that account. The image moves from `uploads/` to `VAULT_DIR` and is only served by `GET /api/vault/{id}/image` to its owner. `GET /api/vault` lists saved pieces. Once saved, the owner token stops working and the admin key cannot open or list the piece; anyone else gets the same 404 as a missing ID. Delete and restore with the session token on the `/api/reports/{id}` routes.
+- **Privacy:** uploads are checked to be real JPEG, PNG, WebP or HEIC images, then re-encoded (PNG, or JPEG quality 95 for JPEG/HEIC sources), which strips EXIF/GPS, comments and other metadata.
+- **Unsuitable images:** blank or single-colour images, pure random noise, and images under 64 pixels on a side get a 422 with a plain reason and no grade, instead of a meaningless mid grade. A damaged or cut-off file gets a 400.
+- **Deletes are recoverable:** `DELETE` moves the report and image to the trash (`TRASH_DIR`); `POST /api/reports/{id}/restore` brings it back. Trashed reports are purged after `DELETE_RETENTION_DAYS` (default 30).
+- **CORS:** `CORS_ORIGINS` defaults to local dev servers only (`http://localhost:3000,http://localhost:5173`). Set your frontend's origin in production. Credentials are never needed (sign-in uses a bearer token).
+- **Abuse limits:** `RATE_LIMIT_PER_MINUTE` uploads per IP; `REGISTER_PER_MINUTE` sign-ups per IP; failed sign-ins only (`LOGIN_FAILURES_PER_EMAIL`, `LOGIN_FAILURES_PER_IP`), so successful sign-ins from a shared network are never blocked; `MAX_CONCURRENT_ANALYSES` at once, and `MAX_IMAGE_PIXELS` per image. The rate limit is in-memory per process; behind a proxy, limit there too.
+- **Back up** `arttrace.db`, `uploads/`, `uploads_trash/` and `vault/` together; nothing in the app does this for you.
+
 ## Example API Request
 
 To analyze an artwork, send a `multipart/form-data` request to `POST /api/analyze`. 
@@ -100,7 +113,7 @@ curl -X POST "http://localhost:8000/api/analyze" \
 ```json
 {
   "reportId": "b8f04176-a4c3-4d43-987d-88f11c828231",
-  "imageUrl": "http://localhost:8000/static/uploads/7a5b32f22b.jpg",
+  "imageUrl": "/api/reports/b8f04176-a4c3-4d43-987d-88f11c828231/image",
   "declaredOrigin": "human",
   "medium": "oil",
   "style": null,
@@ -199,6 +212,31 @@ The test suite covers:
 - Reverse chronological ordering
 
 ---
+
+## Grade and Score Breakdown
+
+Every report has `scores.grade` (1.0 to 10.0) and a `breakdown` object that explains it.
+
+**What the grade means.** 10.0 means the image's structure fits the human-made reference on every scored metric, 1.0 means it fits the AI-generated reference on every metric, and 5.5 is an even split. It is a straight rescaling of human consistency: `grade = 1 + 9 x humanConsistency / 100`. It is not a quality rating and not a probability.
+
+| Grade | Band | Meaning |
+|---|---|---|
+| 8.2 to 10.0 | Strongly human-like | Almost every metric fits the human reference better |
+| 6.4 to 8.1 | Leans human-like | More metrics fit the human reference, several point the other way |
+| 4.6 to 6.4 | Inconclusive | Metrics are split; no clear fit either way |
+| 2.8 to 4.6 | Leans AI-like | More metrics fit the AI reference, several point the other way |
+| 1.0 to 2.8 | Strongly AI-like | Almost every metric fits the AI reference better |
+
+Bands are set on human consistency (80 / 60 / 40 / 20 %) so they line up with the verdict thresholds; at the shared edges the grade rounds the same, so read `breakdown.gradeBand` rather than re-deriving it. A firm verdict also needs signal strength of at least 30, so a "leans" band can still come with a "mixed or uncertain" verdict; `verdictReasoning` says when that happens.
+
+**What the breakdown contains.**
+
+- `summary`: a plain-language paragraph: the grade, how many metrics leaned each way and which pushed hardest.
+- `verdictReasoning` and `signalStrengthReasoning`: why the verdict and the signal strength came out as they did.
+- `metrics`: one entry per scored metric, sorted by impact: what it measures, this image's value, the human and AI reference values, its weight, which way it leaned, `gradeImpact` (grade points added or removed from 5.5) and a one-sentence `reason`. `5.5 + sum(gradeImpact)` equals the grade before rounding.
+- `notScored`: PCA residual, Minkowski and style metrics are reported but do not affect the grade.
+
+Reports saved before this feature have `breakdown: null`; their `grade` is still computed.
 
 ## Scoring Disclaimer
 

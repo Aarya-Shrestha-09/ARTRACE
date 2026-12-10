@@ -10,17 +10,33 @@ import uuid
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+from PIL import Image, ImageOps
+from pillow_heif import register_heif_opener
+
+from analysis_engine.analyzer import normalize_image_mode
+
+register_heif_opener()  # iPhone photos (HEIC/HEIF)
 
 logger = logging.getLogger(__name__)
 
 # Allowed image extensions (lowercase, without dot)
-ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp"}
+ALLOWED_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "heic", "heif"}
+
+# Pillow formats accepted after reading the actual file contents.
+# MPO is how Pillow reads many phone JPEGs (they carry a second, depth image).
+ALLOWED_FORMATS = {"JPEG", "MPO", "PNG", "WEBP", "HEIF"}
+
+# Sources that are already lossy: the stored copy is a high-quality JPEG, which is
+# about 15x faster to write than PNG and a third of the size for a 24 MP photo.
+_LOSSY_FORMATS = {"JPEG", "MPO", "HEIF"}
 
 # Allowed MIME types
 ALLOWED_MIME_TYPES = {
     "image/jpeg",
     "image/png",
     "image/webp",
+    "image/heic",
+    "image/heif",
 }
 
 
@@ -29,7 +45,7 @@ def _get_extension(filename: str) -> str:
     return Path(filename).suffix.lstrip(".").lower()
 
 
-def validate_image_file(file: UploadFile, max_bytes: int) -> None:
+def validate_image_file(file: UploadFile, max_bytes: int, max_pixels: int) -> None:
     """
     Validate an uploaded image file.
 
@@ -86,38 +102,92 @@ def validate_image_file(file: UploadFile, max_bytes: int) -> None:
             detail="Uploaded file is empty.",
         )
 
+    # Check the real contents, not just the name: must be a genuine image of a
+    # sane pixel count (a few MB of JPEG can otherwise decode to GBs of RAM).
+    try:
+        with Image.open(file.file) as img:
+            if img.format not in ALLOWED_FORMATS:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="File is not a JPEG, PNG, WebP or HEIC image.",
+                )
+            width, height = img.size
+            if width * height > max_pixels:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Image too large ({width}x{height}). Maximum is {max_pixels:,} pixels.",
+                )
+            img.verify()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="File is not a valid image.",
+        ) from e
+    finally:
+        file.file.seek(0)
 
-def save_upload(file: UploadFile, upload_dir: str) -> tuple[str, str]:
+
+def save_upload(file: UploadFile, upload_dir: str) -> tuple[str, str, Image.Image]:
     """
-    Save an uploaded file to disk with a unique, safe filename.
+    Decode an uploaded image and save a clean copy to disk with a unique, safe name.
 
-    Args:
-        file: The uploaded file.
-        upload_dir: Directory to save the file into.
+    The copy is re-encoded (PNG, or JPEG quality 95 for sources that were already
+    JPEG/HEIC), which drops all metadata (EXIF, GPS, camera, author). EXIF rotation
+    is applied first so the picture stays upright.
 
     Returns:
-        A tuple of (absolute_file_path, filename) where filename is the
-        unique name on disk.
+        (absolute_file_path, filename, image): the decoded image is handed to the
+        analysis directly, so it measures the uploaded pixels, not the stored copy.
+
+    Raises:
+        HTTPException 400 if the image can't be decoded (e.g. a cut-off download),
+        500 if it can't be written.
     """
     os.makedirs(upload_dir, exist_ok=True)
 
-    ext = _get_extension(file.filename or "image.png")
-    safe_filename = f"{uuid.uuid4().hex}.{ext}"
-    file_path = os.path.join(upload_dir, safe_filename)
-
     try:
-        with open(file_path, "wb") as f:
-            content = file.file.read()
-            f.write(content)
+        with Image.open(file.file) as src:
+            source_format = src.format
+            src.load()
+            try:
+                img = ImageOps.exif_transpose(src)
+            except Exception as e:  # broken EXIF must not lose an otherwise fine picture
+                logger.info("Ignoring unreadable EXIF orientation: %s", e)
+                img = src.copy()
+            img = normalize_image_mode(img)
+            # Pillow re-writes some of img.info on save (JPEG comments, PNG text):
+            # keep only the colour profile so no author or device notes survive.
+            icc = img.info.get("icc_profile")
+            img.info = {"icc_profile": icc} if icc else {}
+    except Exception as e:
+        # verify() doesn't decode JPEG data, so a truncated JPEG only fails here
+        logger.info("Upload could not be decoded: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The image is damaged or incomplete and could not be read. "
+            "Try exporting or downloading it again.",
+        ) from e
+
+    as_jpeg = source_format in _LOSSY_FORMATS and img.mode in ("RGB", "L")
+    safe_filename = f"{uuid.uuid4().hex}.{'jpg' if as_jpeg else 'png'}"
+    file_path = os.path.join(upload_dir, safe_filename)
+    try:
+        if as_jpeg:
+            img.save(file_path, format="JPEG", quality=95, subsampling=0)
+        else:
+            img.save(file_path, format="PNG", compress_level=3)
     except OSError as e:
         logger.error("Failed to save uploaded file: %s", e)
+        delete_upload(file_path)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to save uploaded file.",
         ) from e
 
-    logger.info("Saved upload: %s (%d bytes)", safe_filename, len(content))
-    return file_path, safe_filename
+    logger.info("Saved upload: %s", safe_filename)
+    return file_path, safe_filename, img
 
 
 def delete_upload(file_path: str) -> bool:

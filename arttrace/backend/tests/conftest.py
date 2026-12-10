@@ -75,9 +75,17 @@ def test_db(test_engine):
 def test_upload_dir(monkeypatch):
     """Create a temporary upload directory for each test."""
     tmpdir = tempfile.mkdtemp(prefix="arttrace_test_uploads_")
+    trashdir = tempfile.mkdtemp(prefix="arttrace_test_trash_")
+    vaultdir = tempfile.mkdtemp(prefix="arttrace_test_vault_")
+    monkeypatch.setattr("app.config.settings.vault_dir", vaultdir)
     monkeypatch.setattr("app.config.settings.upload_dir", tmpdir)
+    monkeypatch.setattr("app.config.settings.trash_dir", trashdir)
+    monkeypatch.setattr("app.config.settings.rate_limit_per_minute", 1000)
+    monkeypatch.setattr("app.config.settings.admin_api_key", "test-admin-key")
     yield tmpdir
     shutil.rmtree(tmpdir, ignore_errors=True)
+    shutil.rmtree(trashdir, ignore_errors=True)
+    shutil.rmtree(vaultdir, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------
@@ -90,6 +98,34 @@ def client(test_db, test_upload_dir):
     """FastAPI test client with test database and upload directory."""
     with TestClient(app) as c:
         yield c
+
+
+# ---------------------------------------------------------------------------
+# Test images
+# ---------------------------------------------------------------------------
+
+
+def art_image(size=(100, 100), mode="RGB") -> Image.Image:
+    """A small image with real structure (soft shapes plus fine texture).
+
+    Flat single-colour images are refused by the engine as blank, so tests that
+    expect a report need something like this.
+    """
+    import numpy as np
+
+    w, h = size
+    y, x = np.mgrid[0:h, 0:w] / max(w, h)
+    base = 0.5 + 0.3 * np.sin(6 * x) * np.cos(4 * y) + 0.15 * np.sin(40 * x * y)
+    rgb = np.stack([base, np.roll(base, w // 3, axis=1), 1 - base], -1)
+    img = Image.fromarray((np.clip(rgb, 0, 1) * 255).astype("uint8"), "RGB")
+    return img.convert(mode) if mode != "RGB" else img
+
+
+def art_bytes(fmt="PNG", size=(100, 100), mode="RGB", **save_kwargs) -> io.BytesIO:
+    buf = io.BytesIO()
+    art_image(size, mode).save(buf, format=fmt, **save_kwargs)
+    buf.seek(0)
+    return buf
 
 
 # ---------------------------------------------------------------------------

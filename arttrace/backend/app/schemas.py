@@ -58,8 +58,17 @@ class ScoresSchema(BaseModel):
     human_consistency: float = Field(..., alias="humanConsistency")
     ai_consistency: float = Field(..., alias="aiConsistency")
     uncertainty: float = Field(..., alias="uncertainty")
-    confidence: float = Field(..., alias="confidence")
+    confidence: float = Field(
+        ...,
+        alias="confidence",
+        description="Signal strength score 10-90. Not a calibrated probability; accuracy is unmeasured.",
+    )
     overall_assessment: str = Field(..., alias="overallAssessment")
+    grade: float = Field(
+        ...,
+        description="1.0-10.0: 10 = fits the human reference on every metric, 1 = fits the AI "
+        "reference, 5.5 = even split. Experimental, not validated, not a probability.",
+    )
 
 
 class MetricsSchema(BaseModel):
@@ -103,6 +112,42 @@ class ExplanationSchema(BaseModel):
     human_review_recommendation: str = Field(..., alias="humanReviewRecommendation")
 
 
+class MetricContributionSchema(BaseModel):
+    """How one scored metric moved the grade, and why."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    key: str
+    label: str
+    what_it_measures: str = Field(..., alias="whatItMeasures")
+    value: float
+    human_reference: float = Field(..., alias="humanReference")
+    ai_reference: float = Field(..., alias="aiReference")
+    weight_percent: float = Field(..., alias="weightPercent")
+    human_signal: float = Field(..., alias="humanSignal", description="0 = fits AI reference, 100 = fits human reference")
+    leans_toward: str = Field(..., alias="leansToward", description="human, ai or neither")
+    grade_impact: float = Field(..., alias="gradeImpact", description="Grade points added (+) or removed (-) from 5.5")
+    reason: str
+
+
+class ScoreBreakdownSchema(BaseModel):
+    """Why the report got its grade, in plain language, with every metric's contribution."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    grade: float
+    grade_band: str = Field(..., alias="gradeBand")
+    grade_label: str = Field(..., alias="gradeLabel")
+    grade_meaning: str = Field(..., alias="gradeMeaning")
+    grade_scale: str = Field(..., alias="gradeScale")
+    experimental: bool
+    summary: str
+    verdict_reasoning: str = Field(..., alias="verdictReasoning")
+    signal_strength_reasoning: str = Field(..., alias="signalStrengthReasoning")
+    metrics: list[MetricContributionSchema]
+    not_scored: str = Field(..., alias="notScored")
+
+
 # ---------------------------------------------------------------------------
 # Full report response
 # ---------------------------------------------------------------------------
@@ -117,11 +162,15 @@ class ReportResponse(BaseModel):
     image_url: str = Field(..., alias="imageUrl")
     declared_origin: str = Field(..., alias="declaredOrigin")
     medium: str
+    # Returned once, on upload. Send it as X-Owner-Token to view, delete or restore.
+    owner_token: str | None = Field(None, alias="ownerToken")
     style: str | None = None
     subject: str | None = None
     scores: ScoresSchema
     metrics: MetricsSchema
     explanation: ExplanationSchema
+    # None for reports saved before breakdowns existed
+    breakdown: ScoreBreakdownSchema | None = None
     created_at: str = Field(..., alias="createdAt")
 
 
@@ -141,4 +190,5 @@ class ReportListItem(BaseModel):
     declared_origin: str = Field(..., alias="declaredOrigin")
     overall_assessment: str = Field(..., alias="overallAssessment")
     confidence: float
+    grade: float
     created_at: str = Field(..., alias="createdAt")

@@ -6,8 +6,13 @@ Run with: pytest tests/ -v
 """
 
 import io
+import os
 
 from PIL import Image
+
+from tests.conftest import art_bytes, art_image
+
+ADMIN = {"X-Admin-Key": "test-admin-key"}
 
 
 class TestHealthCheck:
@@ -55,6 +60,7 @@ class TestAnalyzeEndpoint:
         assert "aiConsistency" in scores
         assert "uncertainty" in scores
         assert "confidence" in scores
+        assert data["explanation"]["summary"].startswith("[EXPERIMENTAL, NOT VALIDATED]")
         assert scores["overallAssessment"] in [
             "structurally_consistent_with_human",
             "structurally_consistent_with_ai",
@@ -155,10 +161,7 @@ class TestAnalyzeEndpoint:
 
     def test_analyze_jpeg_image(self, client):
         """POST /api/analyze with a JPEG image should succeed."""
-        img = Image.new("RGB", (100, 100), color=(200, 100, 50))
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG")
-        buf.seek(0)
+        buf = art_bytes("JPEG")
 
         response = client.post(
             "/api/analyze",
@@ -169,10 +172,7 @@ class TestAnalyzeEndpoint:
 
     def test_analyze_webp_image(self, client):
         """POST /api/analyze with a WebP image should succeed."""
-        img = Image.new("RGB", (100, 100), color=(50, 200, 100))
-        buf = io.BytesIO()
-        img.save(buf, format="WEBP")
-        buf.seek(0)
+        buf = art_bytes("WEBP")
 
         response = client.post(
             "/api/analyze",
@@ -183,7 +183,8 @@ class TestAnalyzeEndpoint:
 
     def test_analyze_rgba_image(self, client):
         """POST /api/analyze with an RGBA image should handle alpha correctly."""
-        img = Image.new("RGBA", (100, 100), color=(200, 100, 50, 128))
+        img = art_image(mode="RGBA")
+        img.putalpha(128)
         buf = io.BytesIO()
         img.save(buf, format="PNG")
         buf.seek(0)
@@ -320,6 +321,17 @@ class TestAnalyzeEndpoint:
         assert response.status_code == 400
         assert "empty" in response.json()["detail"].lower()
 
+    def test_unanalysable_image_saves_no_report(self, client, test_upload_dir):
+        """An image the engine cannot read must return 422, save no report and keep no file."""
+        response = client.post(
+            "/api/analyze",
+            files={"image": ("artwork.png", io.BytesIO(b"not really a png"), "image/png")},
+            data={"declaredOrigin": "human", "medium": "oil"},
+        )
+        assert response.status_code == 400  # rejected at upload validation, before analysis
+        assert client.get("/api/reports", headers=ADMIN).json() == []
+        assert os.listdir(test_upload_dir) == []
+
     def test_reject_invalid_declared_origin(self, client, test_image_file):
         """POST /api/analyze with invalid declaredOrigin should return 422."""
         response = client.post(
@@ -382,7 +394,7 @@ class TestReportsEndpoints:
 
     def test_list_reports_empty(self, client):
         """GET /api/reports with no reports should return an empty list."""
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.status_code == 200
         assert response.json() == []
 
@@ -390,7 +402,7 @@ class TestReportsEndpoints:
         """GET /api/reports should return saved reports."""
         report_id = self._create_report(client)
 
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.status_code == 200
         data = response.json()
         assert len(data) == 1
@@ -407,7 +419,7 @@ class TestReportsEndpoints:
         id1 = self._create_report(client)
         id2 = self._create_report(client)
 
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         data = response.json()
         assert len(data) == 2
         # Second created should be first in list (newest first)
@@ -418,7 +430,7 @@ class TestReportsEndpoints:
         """GET /api/reports/{id} should return the full report."""
         report_id = self._create_report(client)
 
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
         data = response.json()
         assert data["reportId"] == report_id
@@ -428,7 +440,7 @@ class TestReportsEndpoints:
 
     def test_get_report_not_found(self, client):
         """GET /api/reports/{id} with invalid ID should return 404."""
-        response = client.get("/api/reports/nonexistent-id")
+        response = client.get("/api/reports/nonexistent-id", headers=ADMIN)
         assert response.status_code == 404
 
     def test_delete_report(self, client):
@@ -436,24 +448,24 @@ class TestReportsEndpoints:
         report_id = self._create_report(client)
 
         # Verify it exists
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
 
         # Delete it
-        response = client.delete(f"/api/reports/{report_id}")
+        response = client.delete(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
 
         # Verify it's gone
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 404
 
         # Verify the list is empty
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.json() == []
 
     def test_delete_report_not_found(self, client):
         """DELETE /api/reports/{id} with invalid ID should return 404."""
-        response = client.delete("/api/reports/nonexistent-id")
+        response = client.delete("/api/reports/nonexistent-id", headers=ADMIN)
         assert response.status_code == 404
 
 
@@ -483,7 +495,7 @@ class TestDatabasePersistence:
         report_id = created["reportId"]
 
         # Retrieve and compare
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
         fetched = response.json()
 
@@ -532,7 +544,7 @@ class TestDatabasePersistence:
             assert k in created_style, f"Missing sketch style metric: {k}"
 
         # Retrieve and compare — must survive DB round-trip
-        response = client.get(f"/api/reports/{report_id}")
+        response = client.get(f"/api/reports/{report_id}", headers=ADMIN)
         assert response.status_code == 200
         fetched = response.json()
         fetched_style = fetched["metrics"]["styleMetrics"]
@@ -545,10 +557,7 @@ class TestResponseCamelCase:
 
     def test_analyze_response_uses_camel_case(self, client):
         """POST /api/analyze response should use camelCase keys."""
-        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        buf.seek(0)
+        buf = art_bytes(size=(80, 80))
 
         response = client.post(
             "/api/analyze",
@@ -619,10 +628,7 @@ class TestResponseCamelCase:
 
     def test_reports_list_uses_camel_case(self, client):
         """GET /api/reports response items should use camelCase keys."""
-        img = Image.new("RGB", (80, 80), color=(100, 150, 200))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        buf.seek(0)
+        buf = art_bytes(size=(80, 80))
 
         client.post(
             "/api/analyze",
@@ -630,7 +636,7 @@ class TestResponseCamelCase:
             data={"declaredOrigin": "human", "medium": "oil"},
         )
 
-        response = client.get("/api/reports")
+        response = client.get("/api/reports", headers=ADMIN)
         assert response.status_code == 200
         data = response.json()
         assert len(data) >= 1
@@ -647,22 +653,18 @@ class TestImageUrl:
     """Tests that imageUrl in responses is usable."""
 
     def test_image_url_format(self, client):
-        """imageUrl should be a valid URL path."""
-        img = Image.new("RGB", (50, 50), color=(100, 100, 100))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        buf.seek(0)
-
+        """imageUrl is a private API path (never a public static link) that serves the image."""
         response = client.post(
             "/api/analyze",
-            files={"image": ("test.png", buf, "image/png")},
+            files={"image": ("test.png", art_bytes(), "image/png")},
             data={"declaredOrigin": "human", "medium": "ink"},
         )
         data = response.json()
         image_url = data["imageUrl"]
 
-        # Should contain the static uploads path
-        assert "/static/uploads/" in image_url
-        # Should end with a valid extension
-        assert image_url.endswith(".png")
-
+        assert image_url == f"/api/reports/{data['reportId']}/image"
+        assert client.get(image_url).status_code == 404  # no token, no image
+        served = client.get(image_url, headers={"X-Owner-Token": data["ownerToken"]})
+        assert served.status_code == 200
+        assert served.headers["cache-control"] == "private, no-store"
+        assert Image.open(io.BytesIO(served.content)).size == (100, 100)

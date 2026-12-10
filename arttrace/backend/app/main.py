@@ -13,10 +13,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.database import create_tables
+from app.database import SessionLocal, create_tables
 
 # Configure logging
 logging.basicConfig(
@@ -37,6 +36,13 @@ async def lifespan(app: FastAPI):
     upload_dir = os.path.abspath(settings.upload_dir)
     os.makedirs(upload_dir, exist_ok=True)
     logger.info("Upload directory: %s", upload_dir)
+
+    from app.routes.reports import purge_expired
+
+    with SessionLocal() as db:
+        purged = purge_expired(db)
+    if purged:
+        logger.info("Purged %d reports past the delete retention window.", purged)
 
     yield
 
@@ -62,29 +68,41 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 # TODO: For production, restrict origins to the actual frontend domain.
 # Example: origins=["https://arttrace.example.com"]
+# Sign-in uses a bearer token, not cookies, so browsers never need to send credentials.
+if settings.cors_origin_list == ["*"]:
+    logger.warning("CORS_ORIGINS is '*': any website can call this API from a browser.")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# ---------------------------------------------------------------------------
-# Static file serving for uploaded images
-# ---------------------------------------------------------------------------
-upload_dir = os.path.abspath(settings.upload_dir)
-os.makedirs(upload_dir, exist_ok=True)
-app.mount("/static/uploads", StaticFiles(directory=upload_dir), name="uploads")
+@app.middleware("http")
+async def security_headers(request, call_next):
+    """Stop browsers from guessing content types (e.g. running a file as HTML)."""
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+# Uploaded images are NOT served as static files: anyone holding a link could open
+# them. They come only from GET /api/reports/{id}/image (owner token or admin key)
+# and GET /api/vault/{id}/image (signed-in owner).
 
 # ---------------------------------------------------------------------------
 # Register API routers
 # ---------------------------------------------------------------------------
 from app.routes.analysis import router as analysis_router  # noqa: E402
+from app.routes.auth import router as auth_router  # noqa: E402
 from app.routes.reports import router as reports_router  # noqa: E402
+from app.routes.vault import router as vault_router  # noqa: E402
 
 app.include_router(analysis_router)
 app.include_router(reports_router)
+app.include_router(auth_router)
+app.include_router(vault_router)
 
 
 @app.get("/", tags=["health"])
