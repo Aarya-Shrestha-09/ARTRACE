@@ -3,7 +3,7 @@
 # versions every time. Dependabot proposes updates; bump them here.
 
 # Web framework
-fastapi==0.166.0
+fastapi==0.168.0
 uvicorn[standard]==0.56.0
 python-multipart==0.0.34
 
