@@ -5,7 +5,7 @@
 # Web framework
 fastapi==0.166.0
 uvicorn[standard]==0.56.0
-python-multipart==0.0.34
+python-multipart==0.0.37
 
 # Database
 sqlalchemy==2.1.10
