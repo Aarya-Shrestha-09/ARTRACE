@@ -16,7 +16,7 @@ pydantic==2.14.4
 pydantic-settings==2.16.4
 
 # Environment
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 
 # Image processing
 Pillow==13.0.0
